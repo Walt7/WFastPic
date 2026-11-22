@@ -30,15 +30,24 @@ public static class ThumbnailExtractor
             return await DecodeScaledFallbackAsync(decoder);
         }
 
-        // La miniatura EXIF di un JPEG è salvata come i pixel della foto, cioè non girata: l'orientamento
-        // del file va applicato a mano (telefoni Android, fotocamere). Le HEIC la danno già girata.
-        var transform = EstensioniJpeg.Contains(Path.GetExtension(percorsoFoto), StringComparer.OrdinalIgnoreCase)
-            ? TrasformazioneOrientamento(await LeggiOrientamentoAsync(decoder))
-            : new BitmapTransform();
+        var orientamento = await LeggiOrientamentoAsync(decoder);
+        var eJpeg = EstensioniJpeg.Contains(Path.GetExtension(percorsoFoto), StringComparer.OrdinalIgnoreCase);
 
         using (embeddedThumb)
         {
             var thumbDecoder = await BitmapDecoder.CreateAsync(embeddedThumb);
+
+            // La miniatura incorporata può essere salvata come i pixel della foto (non girata) oppure già girata,
+            // a seconda di formato e fotocamera. Per le rotazioni di 90° si decide dalla forma: se la miniatura
+            // ha lo stesso verso (verticale/orizzontale) della foto NON orientata, va girata; se ha quello
+            // della foto orientata, è già a posto. Vale per ogni formato.
+            var trasformazione = DecidiTrasformazione(
+                orientamento, eJpeg,
+                decoder.PixelWidth, decoder.PixelHeight,
+                decoder.OrientedPixelWidth, decoder.OrientedPixelHeight,
+                thumbDecoder.PixelWidth, thumbDecoder.PixelHeight);
+            var transform = TrasformazioneOrientamento(trasformazione);
+
             using var bitmap = await thumbDecoder.GetSoftwareBitmapAsync(
                 BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
                 transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
@@ -48,6 +57,30 @@ public static class ThumbnailExtractor
     }
 
     private static readonly string[] EstensioniJpeg = [".jpg", ".jpeg"];
+
+    /// <summary>
+    /// Orientamento EXIF (1-8) da applicare alla miniatura incorporata (1 = niente).
+    /// Rotazioni di 90° (5-8, o foto con lati scambiati anche se la proprietà non si legge: allora 6, la più
+    /// comune): si gira solo se la miniatura ha lo stesso verso della foto non orientata. Le altre (2-4) si
+    /// applicano ai soli JPEG, come prima.
+    /// </summary>
+    public static ushort DecidiTrasformazione(
+        ushort orientamento, bool eJpeg,
+        uint fotoL, uint fotoA, uint fotoOrientataL, uint fotoOrientataA,
+        uint miniaturaL, uint miniaturaA)
+    {
+        var lati = fotoOrientataL != fotoL || fotoOrientataA != fotoA || orientamento is >= 5 and <= 8;
+        if (lati)
+        {
+            if (fotoL == fotoA || miniaturaL == miniaturaA) return orientamento is >= 5 and <= 8 ? orientamento : (ushort)6;
+            var miniaturaOrizzontale = miniaturaL > miniaturaA;
+            var fotoOrizzontale = fotoL > fotoA;
+            if (miniaturaOrizzontale != fotoOrizzontale) return 1; // già girata
+            return orientamento is >= 5 and <= 8 ? orientamento : (ushort)6;
+        }
+
+        return eJpeg ? orientamento : (ushort)1;
+    }
 
     private static async Task<ushort> LeggiOrientamentoAsync(BitmapDecoder decoder)
     {

@@ -235,12 +235,9 @@ public sealed class ThumbnailCacheLoader
     }
 
     /// <summary>Usato anche dalla mappa, che mostra le miniature già in cache dentro i segnaposto.</summary>
-    // "-o" per i JPEG: la miniatura ora segue l'orientamento EXIF, quelle fatte prima (storte) si rifanno.
+    // "-o2": la miniatura segue l'orientamento EXIF per ogni formato (decide dalla forma); le precedenti (storte) si rifanno.
     internal static string NomeFileCache(PhotoGridItem item) =>
-        $"{item.Id}-{item.FileSize}-{item.LastWriteUtc.Ticks}{(EJpeg(item.PathRelativo) ? "-o" : "")}.jpg";
-
-    private static bool EJpeg(string percorso) =>
-        Path.GetExtension(percorso).ToLowerInvariant() is ".jpg" or ".jpeg";
+        $"{item.Id}-{item.FileSize}-{item.LastWriteUtc.Ticks}-o2.jpg";
 
     /// <summary>
     /// Restituisce i byte della miniatura solo se <paramref name="serveImmagine"/>; altrimenti si limita a garantire che
