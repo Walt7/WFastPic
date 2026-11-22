@@ -65,6 +65,24 @@ public static class ErrorReporter
         }
     }
 
+    /// <summary>
+    /// Breadcrumb: l'ultima azione importante avviata, su file (<c>ultima-azione.txt</c> nella cartella dei report).
+    /// Un crash nativo non passa da qui e non lascia un report: almeno resta scritto cosa si stava facendo.
+    /// Entra anche in ogni report di errore. Non lancia mai.
+    /// </summary>
+    public static void Traccia(string azione)
+    {
+        try
+        {
+            _ultimaAzione = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {azione}";
+            Directory.CreateDirectory(CartellaReport);
+            File.WriteAllText(Path.Combine(CartellaReport, "ultima-azione.txt"), _ultimaAzione + Environment.NewLine);
+        }
+        catch { /* solo diagnostica */ }
+    }
+
+    private static string? _ultimaAzione;
+
     private static string ScriviReport(Exception? eccezione, string origine, out string testo)
     {
         var sb = new StringBuilder();
@@ -75,6 +93,7 @@ public static class ErrorReporter
         sb.AppendLine($"OS:        {Environment.OSVersion}");
         sb.AppendLine($"Runtime:   {Environment.Version}");
         sb.AppendLine($"{Testi.T("Memoria:"),-11}{Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024)} MB");
+        if (_ultimaAzione is not null) sb.AppendLine($"Ultima azione: {_ultimaAzione}");
         sb.AppendLine();
         sb.AppendLine(eccezione?.ToString() ?? Testi.T("(eccezione nulla)"));
         testo = sb.ToString();

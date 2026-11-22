@@ -42,7 +42,6 @@ public sealed partial class ViewerView
             var pacchetto = new DataPackage();
             pacchetto.SetText(foto.PercorsoCompleto);
             Clipboard.SetContent(pacchetto);
-            Clipboard.Flush();
             MostraAvviso(T("Percorso copiato negli appunti"));
         }
         catch (Exception ex)
@@ -74,6 +73,7 @@ public sealed partial class ViewerView
         if (_copiaInCorso) return;
 
         _copiaInCorso = true;
+        ErrorReporter.Traccia("Viewer: Salva una copia");
         try
         {
             var ricetta = RicettaPer(foto);
@@ -169,7 +169,7 @@ public sealed partial class ViewerView
         if (!File.Exists(foto.PercorsoCompleto)) { MostraAvviso(T("File non trovato (disco scollegato o foto spostata)"), errore: true); return; }
 
         _copiaInCorso = true;
-        ViewerCopiaButton.IsEnabled = false;
+        ErrorReporter.Traccia("Viewer: Copia immagine negli appunti");
         try
         {
             MostraAvviso(T("Copia negli appunti…"), durata: TimeSpan.FromSeconds(30));
@@ -187,38 +187,35 @@ public sealed partial class ViewerView
             var fileTemp = usaOriginale ? null
                 : Path.Combine(cartellaTemp, Path.GetFileNameWithoutExtension(foto.PathRelativo) + (modificata ? "-modificata" : "") + ".jpg");
 
-            var (png, jpeg) = await Task.Run(async () =>
+            // Tutto su file: i dati non vengono mai resi da uno stream in memoria dell'app (il rendering ritardato,
+            // quando un'altra app incolla, leggeva codice dell'app in momenti imprevedibili). I file restano in
+            // %TEMP% fino alla copia successiva.
+            PulisciCartellaAppunti(cartellaTemp);
+            Directory.CreateDirectory(cartellaTemp);
+            var nomeBase = Path.GetFileNameWithoutExtension(foto.PathRelativo) + (modificata ? "-modificata" : "");
+            var filePng = Path.Combine(cartellaTemp, nomeBase + ".png");
+
+            await Task.Run(async () =>
             {
                 var pngTask = CodificaAsync(BitmapEncoder.PngEncoderId, bgra, w, h, cw, ch, qualita: null);
                 var jpegTask = usaOriginale
                     ? Task.FromResult<byte[]?>(null)
                     : CodificaAsync(BitmapEncoder.JpegEncoderId, bgra, w, h, cw, ch, QualitaJpegCopia / 100f);
                 await Task.WhenAll(pngTask, jpegTask);
-                return (pngTask.Result!, jpegTask.Result);
+                await File.WriteAllBytesAsync(filePng, pngTask.Result!);
+                if (fileTemp is not null) await File.WriteAllBytesAsync(fileTemp, jpegTask.Result!);
             });
 
-            StorageFile fileDaIncollare;
-            if (usaOriginale)
-            {
-                fileDaIncollare = await StorageFile.GetFileFromPathAsync(foto.PercorsoCompleto);
-            }
-            else
-            {
-                PulisciCartellaAppunti(cartellaTemp);
-                Directory.CreateDirectory(cartellaTemp);
-                await File.WriteAllBytesAsync(fileTemp!, jpeg!);
-                fileDaIncollare = await StorageFile.GetFileFromPathAsync(fileTemp!);
-            }
+            var fileDaIncollare = await StorageFile.GetFileFromPathAsync(usaOriginale ? foto.PercorsoCompleto : fileTemp!);
+            var filePngStorage = await StorageFile.GetFileFromPathAsync(filePng);
 
-            var flusso = new InMemoryRandomAccessStream();
-            await flusso.WriteAsync(png.AsBuffer());
-            flusso.Seek(0);
-
+            // Siamo sul thread della UI (dopo gli await di una chiamata partita da lì): SetContent lo richiede.
             var pacchetto = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-            pacchetto.SetBitmap(RandomAccessStreamReference.CreateFromStream(flusso));
+            pacchetto.SetBitmap(RandomAccessStreamReference.CreateFromFile(filePngStorage));
             pacchetto.SetStorageItems([fileDaIncollare], readOnly: true);
             Clipboard.SetContent(pacchetto);
-            try { Clipboard.Flush(); } catch (COMException) { /* resta negli appunti finché l'app è aperta */ }
+            // Niente Clipboard.Flush(): con dati su file basta il rendering ritardato, e il Flush è il sospettato
+            // di un crash nativo (0xc000027b in Microsoft.UI.Xaml) visto con la copia da stream in memoria.
 
             MostraAvviso(ridotta
                 ? T("Copiata negli appunti (ridotta a {0}×{1} px)", cw, ch)
@@ -231,7 +228,7 @@ public sealed partial class ViewerView
         finally
         {
             _copiaInCorso = false;
-            ViewerCopiaButton.IsEnabled = true;
+            if (_viewerAperto) ViewerCopiaButton.IsEnabled = true;
         }
     }
 
