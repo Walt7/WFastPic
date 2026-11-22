@@ -108,6 +108,54 @@ public sealed partial class ViewerView
         }
     }
 
+    // ---------------------------------------------------------------- menu del tasto destro
+
+    /// <summary>
+    /// Tasto destro (o tasto Menu) sulla foto: le stesse azioni del menu Azioni, più gira/specchia e
+    /// "Annulla modifiche". Non fa nulla durante ritaglio/raddrizzamento (il riquadro ha i suoi gesti, con il
+    /// tasto sinistro) e non tocca pan e zoom, che usano solo il sinistro e la rotella.
+    /// </summary>
+    private void ViewerArea_ContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs e)
+    {
+        if (_fotoViewerCorrente is null) return;
+        e.Handled = true;
+        if (_geometriaAttiva) return;
+
+        var menu = new MenuFlyout();
+        void Voce(string testo, string glifo, Action azione, string? scorciatoia = null, bool attiva = true)
+        {
+            var voce = new MenuFlyoutItem
+            {
+                Text = testo,
+                Icon = new FontIcon { Glyph = glifo },
+                KeyboardAcceleratorTextOverride = scorciatoia ?? "",
+                IsEnabled = attiva,
+            };
+            voce.Click += (_, _) => azione();
+            menu.Items.Add(voce);
+        }
+
+        var modifica = EditingPronto;
+        Voce(T("Copia immagine"), "", () => _ = CopiaImmagineAsync(), "Ctrl+C");
+        Voce(T("Copia percorso"), "", () => ViewerCopiaPercorso_Click(this, new RoutedEventArgs()));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Voce(T("Gira a sinistra"), "", () => Orienta(Orientamento.RuotaAntiorario), "Shift+R", modifica);
+        Voce(T("Gira a destra"), "", () => Orienta(Orientamento.RuotaOrario), "R", modifica);
+        Voce(T("Specchia"), "", () => Orienta(Orientamento.Specchia), attiva: modifica);
+        Voce(T("Annulla modifiche"), "", () => ViewerReset_Click(this, new RoutedEventArgs()),
+            attiva: modifica && _ricettaCorrente != EditRecipe.Default);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Voce(T("Salva una copia con le modifiche…"), "", () => ViewerSalvaCopia_Click(this, new RoutedEventArgs()));
+        Voce(T("Mostra in Esplora file"), "", () => ViewerMostraInEsplora_Click(this, new RoutedEventArgs()));
+        Voce(T("Apri con il programma predefinito"), "", () => ViewerApriConPredefinito_Click(this, new RoutedEventArgs()));
+
+        // La tastiera resta al viewer (frecce, Ctrl+C, Esc) anche dopo aver scelto una voce.
+        menu.Closed += (_, _) => ViewerOverlay.Focus(FocusState.Programmatic);
+
+        if (e.TryGetPosition(ViewerArea, out var posizione)) menu.ShowAt(ViewerArea, posizione);
+        else menu.ShowAt(ViewerArea, new Windows.Foundation.Point(ViewerArea.ActualWidth / 2, ViewerArea.ActualHeight / 2));
+    }
+
     // ---------------------------------------------------------------- copia negli appunti
 
     /// <summary>

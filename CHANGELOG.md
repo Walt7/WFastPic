@@ -9,6 +9,10 @@ I dettagli tecnici (cause dei bug, file toccati) sono in [`doc/correzioni-e-novi
 - **Volti nei dettagli anche a riconoscimento spento**: nel viewer i volti già nel catalogo (per esempio importati da
   Picasa) compaiono con il loro nome e lo stato (proposto o confermato) anche se il riconoscimento persone è spento, in
   sola lettura. Se non ce ne sono, il messaggio dice di accendere il riconoscimento invece di «non ancora analizzati».
+- **Tasto destro sulla foto nel viewer**: menu con Copia immagine, Copia percorso, Gira a sinistra/destra, Specchia,
+  Annulla modifiche, Salva una copia con le modifiche, Mostra in Esplora file, Apri con il programma predefinito.
+  Durante ritaglio e raddrizzamento non compare; pan e zoom non cambiano. Anche il tasto destro sulla griglia ritrova
+  la foto risalendo alla cella, se il clic cade fuori dal suo contenuto.
 - **Le analisi seguono lo sguardo**: la foto che stai guardando (aperta nel viewer o selezionata in griglia) viene
   analizzata subito (impronta, volti o persone, qualità e voto automatico ☆) in una corsia espressa, senza aspettare
   i cicli in background; se cambi foto, la nuova passa davanti e il lavoro sulla vecchia si ferma. Poi vengono le foto

@@ -10,6 +10,10 @@ The app interface is in Italian: names of buttons and menus below are given as t
 - **Faces in the details panel even with recognition off**: in the viewer, faces already in the catalogue (for example
   imported from Picasa) show with their name and state (suggested or confirmed) even when people recognition is off,
   read-only. If there are none, the message tells you to turn recognition on instead of "not analysed yet".
+- **Right-click on the photo in the viewer**: menu with Copy image, Copy path, Rotate left/right, Flip, Undo edits,
+  Save a copy with the edits, Show in File Explorer, Open with the default program. It does not appear while
+  cropping or straightening; pan and zoom are unchanged. Right-click on the grid also finds the photo by walking up
+  to its cell when the click lands outside its content.
 - **Analyses follow your eyes**: the photo you are looking at (open in the viewer or selected in the grid) is analysed
   right away (fingerprint, faces or people, quality and automatic ☆ rating) in an express lane that does not wait for the
   background loops; if you change photo, the new one jumps ahead and work on the old one stops. Then come the photos

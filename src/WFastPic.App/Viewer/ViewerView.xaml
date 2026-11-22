@@ -497,6 +497,7 @@
                 Grid.Column="1"
                 Background="Transparent"
                 SizeChanged="ViewerArea_SizeChanged"
+                ContextRequested="ViewerArea_ContextRequested"
                 PointerPressed="ViewerArea_PointerPressed"
                 PointerMoved="ViewerArea_PointerMoved"
                 PointerReleased="ViewerArea_PointerReleased"

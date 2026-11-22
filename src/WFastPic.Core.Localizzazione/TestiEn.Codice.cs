@@ -18,6 +18,7 @@ internal static partial class TestiEn
         d["Nome della selezione"] = "Selection name";
         d["Salva selezione"] = "Save selection";
         d["Salva"] = "Save";
+        d["Annulla modifiche"] = "Undo edits";
         d["Percorso copiato negli appunti"] = "Path copied to the clipboard";
         d["Non riesco a copiare il percorso"] = "Cannot copy the path";
         d["File non trovato (disco scollegato o foto spostata)"] = "File not found (disk unplugged or photo moved)";

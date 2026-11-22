@@ -20,7 +20,9 @@ public partial class MainWindow
 {
     private void Griglia_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        var foto = (e.OriginalSource as FrameworkElement)?.DataContext as PhotoGridItem;
+        // Prima il DataContext della cella; se non c'è (cella in riciclo, bordo della lista) si risale al contenitore.
+        var foto = (e.OriginalSource as FrameworkElement)?.DataContext as PhotoGridItem
+            ?? FotoDelContenitore(e.OriginalSource as DependencyObject);
         if (foto is not null && !ReferenceEquals(Griglia.SelectedItem, foto)) Griglia.SelectedItem = foto;
 
         var menu = new MenuFlyout();
@@ -67,6 +69,16 @@ public partial class MainWindow
 
         menu.ShowAt(Griglia, e.GetPosition(Griglia));
         e.Handled = true;
+    }
+
+    private PhotoGridItem? FotoDelContenitore(DependencyObject? origine)
+    {
+        for (var o = origine; o is not null; o = VisualTreeHelper.GetParent(o))
+        {
+            if (o is ListViewItem { Content: PhotoGridItem foto }) return foto;
+            if (ReferenceEquals(o, Griglia)) break;
+        }
+        return null;
     }
 
     /// <summary>
