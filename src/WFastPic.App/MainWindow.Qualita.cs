@@ -100,6 +100,58 @@ public partial class MainWindow
         AggiornaMiglioriDoppioni();
     }
 
+    private bool _ricalcoloVotiInCorso;
+    private bool _ricalcoloVotiDaRipetere;
+
+    /// <summary>
+    /// Come <see cref="RicalcolaVotiAutomatici"/>, ma senza bloccare la finestra: con centinaia di migliaia di foto il
+    /// calcolo (ordinamenti su tutta la cartella) durava secondi sul thread della UI a ogni foto analizzata, e saltando
+    /// velocemente tra le foto l'app sembrava impiantata. Lo snapshot si prende qui, il calcolo gira fuori, i voti si
+    /// applicano a fette.
+    /// </summary>
+    private async Task RicalcolaVotiAutomaticiInBackgroundAsync()
+    {
+        if (_ricalcoloVotiInCorso)
+        {
+            _ricalcoloVotiDaRipetere = true;
+            return;
+        }
+
+        _ricalcoloVotiInCorso = true;
+        try
+        {
+            do
+            {
+                _ricalcoloVotiDaRipetere = false;
+                var manager = _selectionManager;
+                if (manager is null) return;
+
+                var elenco = _tutte.ToArray();
+                var importanza = _importanzaFoto;
+                var ingresso = new List<FotoDaValutare>(elenco.Length);
+                foreach (var f in elenco) ingresso.Add(new FotoDaValutare(f.Id, f.Qualita, f.GroupId, importanza.GetValueOrDefault(f.Id)));
+
+                var voti = await Task.Run(() => VotoAutomatico.Calcola(ingresso));
+                if (!ReferenceEquals(manager, _selectionManager)) return; // cartella cambiata nel frattempo
+
+                for (var i = 0; i < elenco.Length; i++)
+                {
+                    elenco[i].VotoAuto = voti.GetValueOrDefault(elenco[i].Id);
+                    if (i % 20000 == 19999) await Task.Yield();
+                }
+
+                if (!ReferenceEquals(manager, _selectionManager)) return;
+                AggiornaScartaSuggerite();
+                AggiornaMiglioriDoppioni();
+            }
+            while (_ricalcoloVotiDaRipetere);
+        }
+        finally
+        {
+            _ricalcoloVotiInCorso = false;
+        }
+    }
+
     /// <summary>Dal pannello Persone (dopo ogni nome, unione, cerchia o stella): chi conta di più in ogni foto.</summary>
     private void AggiornaImportanzaPersone(IEnumerable<PersonaUi> persone)
     {

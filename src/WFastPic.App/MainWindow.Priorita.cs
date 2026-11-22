@@ -206,10 +206,10 @@ public partial class MainWindow
     {
         if (_ricalcoloVotiProgrammato) return;
         _ricalcoloVotiProgrammato = true;
-        await Task.Delay(400);
+        await Task.Delay(1500); // più foto espresse di seguito (salti veloci) fanno un solo ricalcolo
         _ricalcoloVotiProgrammato = false;
         if (_selectionManager is null) return;
-        RicalcolaVotiAutomatici();
+        await RicalcolaVotiAutomaticiInBackgroundAsync();
     }
 
     /// <summary>Il pannello Persone rilegge tutti i volti dal sidecar: al più una volta ogni due secondi.</summary>
