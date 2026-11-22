@@ -77,6 +77,12 @@ internal static partial class TestiEn
         d["in analisi…"] = "analysing…";
         d["Volti non ancora analizzati (serve il riconoscimento delle persone, nel pannello a sinistra)."] =
             "Faces not analysed yet (people recognition is needed, in the left panel).";
+        d["Riconoscimento persone spento: attivalo nel pannello a sinistra per cercare e nominare i volti."] =
+            "People recognition is off: turn it on in the left panel to find and name faces.";
+        d["Volti già nel catalogo. Per cambiare i nomi attiva il riconoscimento persone, nel pannello a sinistra."] =
+            "Faces already in the catalogue. To change names, turn on people recognition in the left panel.";
+        d["Riconoscimento persone spento: attivalo per cambiare il nome"] =
+            "People recognition is off: turn it on to change the name";
         d["Nessun volto in questa foto."] = "No faces in this photo.";
         d["Clic su un volto per dire chi è."] = "Click a face to say who it is.";
         d["Proposta: clic per confermare o correggere"] = "Suggestion: click to confirm or correct";

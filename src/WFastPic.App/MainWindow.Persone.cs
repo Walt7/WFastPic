@@ -1131,17 +1131,27 @@ public partial class MainWindow
     async Task<IReadOnlyList<VoltoDellaFoto>?> IViewerHost.VoltiDellaFotoAsync(PhotoGridItem foto)
     {
         var db = _db;
-        if (db is null || _riconoscimentoPersone != true || !foto.PersoneAnalizzate) return null;
+        if (db is null) return null;
+        var attivo = _riconoscimentoPersone == true;
+        // Riconoscimento spento: si mostrano comunque i volti già in catalogo (anche importati da Picasa), in sola lettura.
+        if (attivo && !foto.PersoneAnalizzate) return null;
         if (_selectionManager is not null) await _selectionManager.SvuotaAsync();
 
         // Nomi dal pannello (già con le unioni risolte); un id unito si porta sulla persona che resta.
+        // A riconoscimento spento il pannello è vuoto: i nomi si leggono dall'archivio persone.
         var perId = _personeCorrenti.Where(p => p.PersonaId is not null).ToDictionary(p => p.PersonaId!.Value);
         var archivio = Archivio;
         try
         {
-            return await Task.Run(() =>
+            var risultato = await Task.Run(() =>
             {
                 var unioni = archivio.Unioni();
+                if (!attivo)
+                    perId = archivio.Elenco().ToDictionary(p => p.Id, p => new PersonaUi
+                    {
+                        Nome = p.Nome, Dettaglio = "", PersonaId = p.Id, Volti = [], Proposte = [], Foto = [], Impronte = [],
+                        Cerchia = p.Cerchia, Preferita = p.Preferita,
+                    });
                 return db.GetVoltiPersone(foto.Id)
                     .Where(v => v.Impronta is not null && !(v.PersonaId is null && v.Stato == StatoPersona.Rifiutato))
                     .Select(v =>
@@ -1155,6 +1165,8 @@ public partial class MainWindow
                     })
                     .ToList();
             });
+            // Spento, senza volti catalogati e non analizzata: non si sa se ci siano volti.
+            return !attivo && risultato.Count == 0 && !foto.PersoneAnalizzate ? null : risultato;
         }
         catch (ObjectDisposedException)
         {

@@ -7,6 +7,9 @@ The app interface is in Italian: names of buttons and menus below are given as t
 ## Unreleased
 
 ### New
+- **Faces in the details panel even with recognition off**: in the viewer, faces already in the catalogue (for example
+  imported from Picasa) show with their name and state (suggested or confirmed) even when people recognition is off,
+  read-only. If there are none, the message tells you to turn recognition on instead of "not analysed yet".
 - **Analyses follow your eyes**: the photo you are looking at (open in the viewer or selected in the grid) is analysed
   right away (fingerprint, faces or people, quality and automatic ☆ rating) in an express lane that does not wait for the
   background loops; if you change photo, the new one jumps ahead and work on the old one stops. Then come the photos

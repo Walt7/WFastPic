@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using WFastPic.Core.Persone;
 using static WFastPic.Core.Localizzazione.Testi;
 
 namespace WFastPic.App;
@@ -118,10 +119,12 @@ public sealed partial class ViewerView
 
         NascondiPosizioneVolto();
         ViewerVoltiPanel.Children.Clear();
-        ViewerVoltiStatoText.Text = volti switch
+        ViewerVoltiStatoText.Text = StatoVoltiDettagli.Scegli(volti?.Count, Host.RiconoscimentoPersoneAttivo) switch
         {
-            null => T("Volti non ancora analizzati (serve il riconoscimento delle persone, nel pannello a sinistra)."),
-            [] => T("Nessun volto in questa foto."),
+            MessaggioVolti.NonAnalizzata => T("Volti non ancora analizzati (serve il riconoscimento delle persone, nel pannello a sinistra)."),
+            MessaggioVolti.RiconoscimentoSpento => T("Riconoscimento persone spento: attivalo nel pannello a sinistra per cercare e nominare i volti."),
+            MessaggioVolti.Nessuno => T("Nessun volto in questa foto."),
+            MessaggioVolti.SolaLettura => T("Volti già nel catalogo. Per cambiare i nomi attiva il riconoscimento persone, nel pannello a sinistra."),
             _ => T("Clic su un volto per dire chi è."),
         };
         if (volti is null) return;
@@ -218,9 +221,11 @@ public sealed partial class ViewerView
             IsTabStop = false,
             AllowFocusOnInteraction = false,
         };
+        // Riconoscimento spento: il nome si legge ma non si cambia (darlo richiede il pannello Persone attivo).
+        pulsante.IsEnabled = Host.RiconoscimentoPersoneAttivo;
         pulsante.PointerEntered += (_, _) => MostraPosizioneVolto(volto);
         pulsante.PointerExited += (_, _) => NascondiPosizioneVolto();
-        ToolTipService.SetToolTip(pulsante, volto.Proposto ? T("Proposta: clic per confermare o correggere") : T("Chi è?"));
+        ToolTipService.SetToolTip(pulsante, !Host.RiconoscimentoPersoneAttivo ? T("Riconoscimento persone spento: attivalo per cambiare il nome") : volto.Proposto ? T("Proposta: clic per confermare o correggere") : T("Chi è?"));
         pulsante.Click += async (_, _) =>
         {
             try
