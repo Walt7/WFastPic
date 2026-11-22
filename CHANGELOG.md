@@ -6,6 +6,14 @@ I dettagli tecnici (cause dei bug, file toccati) sono in [`doc/correzioni-e-novi
 ## Non ancora rilasciato
 
 ### Novità
+- **Cartelle enormi, apertura a poco a poco**: con decine di migliaia di foto la finestra non si blocca più. Una cartella
+  già catalogata compare subito dal catalogo; la rilettura da disco avviene in background, a blocchi di 300 (barra
+  «Lettura cartella…» in basso), e le foto nuove si aggiungono man mano (le sparite si tolgono a fine lettura). Una
+  cartella mai aperta si riempie a blocchi mentre si legge. Le miniature si caricano solo per le celle visibili e in
+  memoria ne restano al massimo 2.500 (le altre tornano dal disco quando servono): la memoria non cresce più con la
+  cartella. Cambiare filtro è una sola operazione sulla griglia, i video abbinati si cercano a lotti e i doppioni
+  quasi uguali non confrontano più ogni foto con tutte le altre. Aprire un'altra cartella ferma subito la lettura.
+  Volti, qualità e doppioni partono a lettura finita, una foto alla volta, e riprendono da dove erano.
 - **Cartelle madre**: la lettura include le sottocartelle (salta nascoste, di sistema, `Scarti` ed `Export`),
   così puoi catalogare un'intera raccolta come `E:\Fotocamera`. Alla prima apertura il lavoro già fatto nelle
   sottocartelle (selezioni, voti, ricette, posizioni, persone, misure) viene riportato nella madre, una volta

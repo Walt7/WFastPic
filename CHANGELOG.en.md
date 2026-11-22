@@ -7,6 +7,14 @@ The app interface is in Italian: names of buttons and menus below are given as t
 ## Unreleased
 
 ### New
+- **Huge folders open piece by piece**: with tens of thousands of photos the window no longer freezes. A folder that is
+  already catalogued appears at once from the catalogue; re-reading it from disk happens in the background, in blocks of
+  300 («Lettura cartella…» bar at the bottom), and new photos are added as they are found (vanished ones are removed at
+  the end). A never-opened folder fills in blocks while it is read. Thumbnails load only for the visible cells and at
+  most 2,500 stay in memory (the rest come back from disk when needed): memory no longer grows with the folder. Changing
+  the filter is a single operation on the grid, paired videos are looked up in batches, and near-duplicate detection no
+  longer compares every photo with all the others. Opening another folder stops the reading at once. Faces, quality and
+  duplicates start when reading is done, one photo at a time, and resume where they left off.
 - **Parent folders**: reading now includes subfolders (skipping hidden, system, `Scarti` and `Export`), so you can
   catalogue a whole collection such as `E:\Fotocamera`. The first time you open it, work already done in the
   subfolders (selections, ratings, edits, positions, people, measurements) is carried into the parent, once and
