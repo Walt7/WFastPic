@@ -29,4 +29,21 @@ public class OrientamentoMiniaturaTests
     [Fact]
     public void Orientamento_8_con_miniatura_non_girata_resta_8()
         => Assert.Equal((ushort)8, ThumbnailExtractor.DecidiTrasformazione(8, true, 4000, 3000, 3000, 4000, 160, 120));
+
+    // Foto verticale 960x1280 senza EXIF di rotazione, miniatura incorporata orizzontale 160x120 (Dcp_0168.jpg).
+    [Fact]
+    public void Miniatura_orizzontale_di_foto_verticale_senza_exif_non_e_coerente()
+        => Assert.False(ThumbnailExtractor.MiniaturaCoerente(1, 160, 120, 960, 1280));
+
+    [Fact]
+    public void Miniatura_gia_girata_e_coerente()
+        => Assert.True(ThumbnailExtractor.MiniaturaCoerente(1, 120, 160, 960, 1280));
+
+    [Fact]
+    public void Miniatura_orizzontale_con_90_gradi_diventa_verticale_e_coerente()
+        => Assert.True(ThumbnailExtractor.MiniaturaCoerente(6, 160, 120, 3000, 4000));
+
+    [Fact]
+    public void Foto_quasi_quadrata_e_sempre_coerente()
+        => Assert.True(ThumbnailExtractor.MiniaturaCoerente(1, 160, 120, 1000, 990));
 }

@@ -237,7 +237,7 @@ public sealed class ThumbnailCacheLoader
     /// <summary>Usato anche dalla mappa, che mostra le miniature già in cache dentro i segnaposto.</summary>
     // "-o2": la miniatura segue l'orientamento EXIF per ogni formato (decide dalla forma); le precedenti (storte) si rifanno.
     internal static string NomeFileCache(PhotoGridItem item) =>
-        $"{item.Id}-{item.FileSize}-{item.LastWriteUtc.Ticks}-o2.jpg";
+        $"{item.Id}-{item.FileSize}-{item.LastWriteUtc.Ticks}-o3.jpg";
 
     /// <summary>
     /// Restituisce i byte della miniatura solo se <paramref name="serveImmagine"/>; altrimenti si limita a garantire che

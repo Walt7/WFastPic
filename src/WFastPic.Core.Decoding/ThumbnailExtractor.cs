@@ -46,6 +46,13 @@ public static class ThumbnailExtractor
                 decoder.PixelWidth, decoder.PixelHeight,
                 decoder.OrientedPixelWidth, decoder.OrientedPixelHeight,
                 thumbDecoder.PixelWidth, thumbDecoder.PixelHeight);
+            // Alcune fotocamere lasciano nel file una miniatura sempre orizzontale (come il sensore) anche per foto
+            // scattate in verticale e senza EXIF di rotazione: dopo la trasformazione la forma non coincide con
+            // quella della foto. Senza un'indicazione sicura di quanto girarla, si scarta e si decodifica la foto.
+            if (!MiniaturaCoerente(trasformazione, thumbDecoder.PixelWidth, thumbDecoder.PixelHeight,
+                    decoder.OrientedPixelWidth, decoder.OrientedPixelHeight))
+                return await DecodeScaledFallbackAsync(decoder);
+
             var transform = TrasformazioneOrientamento(trasformazione);
 
             using var bitmap = await thumbDecoder.GetSoftwareBitmapAsync(
@@ -57,6 +64,20 @@ public static class ThumbnailExtractor
     }
 
     private static readonly string[] EstensioniJpeg = [".jpg", ".jpeg"];
+
+    /// <summary>
+    /// True se la miniatura, dopo la trasformazione, ha lo stesso verso (orizzontale/verticale) della foto orientata.
+    /// Le forme quasi quadrate (scarto sotto il 5%) vanno sempre bene.
+    /// </summary>
+    public static bool MiniaturaCoerente(ushort trasformazione, uint miniaturaL, uint miniaturaA, uint fotoOrientataL, uint fotoOrientataA)
+    {
+        if (miniaturaL == 0 || miniaturaA == 0 || fotoOrientataL == 0 || fotoOrientataA == 0) return true;
+        var (l, a) = trasformazione is >= 5 and <= 8 ? (miniaturaA, miniaturaL) : (miniaturaL, miniaturaA);
+        if (Quadrata(l, a) || Quadrata(fotoOrientataL, fotoOrientataA)) return true;
+        return (l > a) == (fotoOrientataL > fotoOrientataA);
+    }
+
+    private static bool Quadrata(uint l, uint a) => Math.Abs((double)l - a) / Math.Max(l, a) < 0.05;
 
     /// <summary>
     /// Orientamento EXIF (1-8) da applicare alla miniatura incorporata (1 = niente).
