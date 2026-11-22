@@ -6,6 +6,12 @@ I dettagli tecnici (cause dei bug, file toccati) sono in [`doc/correzioni-e-novi
 ## Non ancora rilasciato
 
 ### Novità
+- **Azioni sulla foto aperta**: nel viewer il pulsante **Copia** (o **Ctrl+C**) mette negli appunti la foto con le
+  modifiche già applicate (ritaglio, raddrizzamento, gira/specchia, regolazioni) e anche il file, così si incolla
+  sia in un'app di immagini sia in Esplora file o in una chat. Senza modifiche copia l'originale, non la miniatura;
+  oltre 4096 px sul lato lungo la riduce (lo dice l'avviso). Il menu **Azioni** aggiunge Copia percorso, Mostra in
+  Esplora file, Apri con il programma predefinito e Salva una copia con le modifiche (a dimensione piena). Un
+  avviso in basso conferma l'azione o spiega l'errore. Il file originale non viene mai toccato.
 - **Cartelle enormi, apertura a poco a poco**: con decine di migliaia di foto la finestra non si blocca più. Una cartella
   già catalogata compare subito dal catalogo; la rilettura da disco avviene in background, a blocchi di 300 (barra
   «Lettura cartella…» in basso), e le foto nuove si aggiungono man mano (le sparite si tolgono a fine lettura). Una

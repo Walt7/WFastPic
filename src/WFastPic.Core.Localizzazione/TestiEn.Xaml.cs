@@ -120,6 +120,15 @@ internal static partial class TestiEn
         d["Gira a sinistra"] = "Rotate left";
         d["Gira il riquadro: orizzontale o verticale"] = "Rotate the crop box: landscape or portrait";
         d["Specchia"] = "Flip";
+        d["Copia"] = "Copy";
+        d["Azioni"] = "Actions";
+        d["Altre azioni sulla foto"] = "More actions on the photo";
+        d["Copia la foto negli appunti, con le modifiche (Ctrl+C). Oltre 4096 px sul lato lungo viene ridotta"] =
+            "Copy the photo to the clipboard, with your edits (Ctrl+C). Above 4096 px on the long side it is scaled down";
+        d["Copia immagine"] = "Copy image";
+        d["Copia percorso"] = "Copy path";
+        d["Salva una copia con le modifiche…"] = "Save a copy with the edits…";
+        d["Apri con il programma predefinito"] = "Open with the default program";
         d["Annulla (Esc)"] = "Cancel (Esc)";
         d["Applica (Invio)"] = "Apply (Enter)";
         d["Azzera regolazioni"] = "Reset adjustments";

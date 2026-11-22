@@ -78,6 +78,45 @@
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                 <TextBlock x:Name="ViewerZoomText" Text="Zoom 100%" Foreground="{StaticResource TestoSecondarioBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" ToolTipService.ToolTip="Rotella per lo zoom, trascina per spostare" />
+                <!-- Azioni sulla foto aperta: la principale è copiarla negli appunti (con le modifiche), anche con Ctrl+C. -->
+                <Button
+                    x:Name="ViewerCopiaButton"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Click="ViewerCopia_Click"
+                    IsTabStop="False"
+                    AllowFocusOnInteraction="False"
+                    ToolTipService.ToolTip="Copia la foto negli appunti, con le modifiche (Ctrl+C). Oltre 4096 px sul lato lungo viene ridotta">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                        <TextBlock Text="Copia" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ViewerAzioniButton" Style="{StaticResource BarraButtonStyle}" IsTabStop="False" AllowFocusOnInteraction="False" ToolTipService.ToolTip="Altre azioni sulla foto">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE712;" FontSize="14" />
+                        <TextBlock Text="Azioni" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem Text="Copia immagine" KeyboardAcceleratorTextOverride="Ctrl+C" Click="ViewerCopia_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Copia percorso" Click="ViewerCopiaPercorso_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE71B;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="Salva una copia con le modifiche…" Click="ViewerSalvaCopia_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74E;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Mostra in Esplora file" Click="ViewerMostraInEsplora_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE838;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Apri con il programma predefinito" Click="ViewerApriConPredefinito_Click">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
                 <Button x:Name="ViewerGrigliaToggle" Content="Griglia: terzi" Style="{StaticResource BarraButtonStyle}" Click="ViewerGrigliaToggle_Click" IsTabStop="False" AllowFocusOnInteraction="False" ToolTipService.ToolTip="Griglia di composizione: terzi, metà o diagonali" />
                 <ToggleButton
                     x:Name="ViewerPannelloDettagliToggle"
@@ -690,6 +729,24 @@
             TextTrimming="CharacterEllipsis"
             Text="←/→ foto · Space seleziona · Delete scarta · 0-5 rating · rotella zoom, trascina per spostare · X ritaglia · L raddrizza · U ho fortuna · Ctrl+Z/Y annulla/ripeti · B originale · Esc chiudi" />
         </Grid>
+
+        <!-- Avviso breve ("Copiata negli appunti"): sparisce da solo, non blocca i clic. -->
+        <Border
+            x:Name="ViewerAvvisoBorder"
+            Grid.Row="1"
+            Visibility="Collapsed"
+            IsHitTestVisible="False"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            Margin="0,0,0,160"
+            Padding="16,10"
+            CornerRadius="8"
+            Background="#E6202020"
+            BorderBrush="{StaticResource BordoContenutoBrush}"
+            BorderThickness="1"
+            MaxWidth="640">
+            <TextBlock x:Name="ViewerAvvisoText" Foreground="White" FontSize="14" TextWrapping="Wrap" />
+        </Border>
     </Grid>
 
 </UserControl>

@@ -964,6 +964,14 @@ public sealed partial class ViewerView : UserControl
 
         var ctrl = TastoPremuto(VirtualKey.Control);
 
+        // Ctrl+C copia la foto (con le modifiche), a meno che il focus sia in un campo di testo.
+        if (ctrl && e.Key == VirtualKey.C && !InCampoDiTesto(e.OriginalSource))
+        {
+            _ = CopiaImmagineAsync();
+            e.Handled = true;
+            return;
+        }
+
         if (ctrl && e.Key is VirtualKey.Z or VirtualKey.Y)
         {
             if (e.Key == VirtualKey.Y || TastoPremuto(VirtualKey.Shift)) Ripeti(); else Annulla();

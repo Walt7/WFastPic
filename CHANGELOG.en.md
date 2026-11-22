@@ -7,6 +7,12 @@ The app interface is in Italian: names of buttons and menus below are given as t
 ## Unreleased
 
 ### New
+- **Actions on the open photo**: in the viewer the **Copia** (Copy) button (or **Ctrl+C**) puts the photo on the
+  clipboard with your edits applied (crop, straightening, rotate/flip, adjustments) and the file too, so it pastes
+  into an image app as well as into File Explorer or a chat. With no edits it copies the original, not the
+  thumbnail; above 4096 px on the long side it is scaled down (the notice says so). The **Azioni** (Actions) menu
+  adds Copy path, Show in File Explorer, Open with the default program and Save a copy with the edits (full size).
+  A notice at the bottom confirms the action or explains the error. The original file is never touched.
 - **Huge folders open piece by piece**: with tens of thousands of photos the window no longer freezes. A folder that is
   already catalogued appears at once from the catalogue; re-reading it from disk happens in the background, in blocks of
   300 («Lettura cartella…» bar at the bottom), and new photos are added as they are found (vanished ones are removed at
