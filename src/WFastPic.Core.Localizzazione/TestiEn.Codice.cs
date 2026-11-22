@@ -32,6 +32,8 @@ internal static partial class TestiEn
         d["Continua senza salvare"] = "Continue without saving";
         d["Selezioni salvate"] = "Saved selections";
         d["Lettura foto…"] = "Reading photos…";
+        d["Lettura cartella…"] = "Reading folder…";
+        d["Lettura della cartella interrotta: {0}"] = "Folder reading stopped: {0}";
         d["Miniature"] = "Thumbnails";
         d["Impossibile aprire «{0}»: {1}"] = "Cannot open «{0}»: {1}";
         d["Errore nel salvare le modifiche: {0}"] = "Error saving the changes: {0}";

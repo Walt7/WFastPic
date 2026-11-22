@@ -127,12 +127,9 @@ public static partial class RicercaDoppioni
         // Gli indici crescono: prima le foto di qui, poi quelle altrove. Il secondo indice parte sempre
         // dopo il primo, che è di qui: due foto altrove non vengono mai confrontate tra loro.
         var conImpronta = Enumerable.Range(0, foto.Count).Where(i => foto[i].Impronta is not null).ToList();
-        for (var a = 0; a < conImpronta.Count && conImpronta[a] < locali; a++)
+        foreach (var (a, b) in CoppieCandidate(foto, conImpronta, locali))
         {
-            for (var b = a + 1; b < conImpronta.Count; b++)
-            {
-                if (QuasiUguali(foto[conImpronta[a]], foto[conImpronta[b]])) Unisci(conImpronta[a], conImpronta[b]);
-            }
+            if (QuasiUguali(foto[a], foto[b])) Unisci(a, b);
         }
 
         return Enumerable.Range(0, foto.Count)
@@ -150,6 +147,57 @@ public static partial class RicercaDoppioni
                     membri.Where(m => m >= locali).Select(m => foto[m].Id).ToList());
             })
             .ToList();
+    }
+
+    private static bool FetteUgualiPrima(ulong differenza, int fetta)
+    {
+        const int fette = DistanzaMassima + 1;
+        for (var g = 0; g < fetta; g++)
+        {
+            var inizio = g * 64 / fette;
+            var fine = (g + 1) * 64 / fette;
+            if (((differenza >> inizio) & ((1UL << (fine - inizio)) - 1)) == 0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Le coppie (a, b), con a locale e a &lt; b, che possono essere quasi uguali, senza confrontare tutte con tutte
+    /// (con 20.000 foto sarebbero 200 milioni di confronti a ogni ricalcolo). Due impronte a distanza al massimo
+    /// <see cref="DistanzaMassima"/> bit, divise in <see cref="DistanzaMassima"/> + 1 fette, hanno per forza almeno una fetta
+    /// identica: basta confrontare le foto che condividono una fetta. L'esito finale è lo stesso del confronto completo.
+    /// </summary>
+    private static IEnumerable<(int A, int B)> CoppieCandidate(IReadOnlyList<FotoPerDoppioni> foto, List<int> conImpronta, int locali)
+    {
+        const int fette = DistanzaMassima + 1;
+        for (var f = 0; f < fette; f++)
+        {
+            var inizio = f * 64 / fette;
+            var fine = (f + 1) * 64 / fette;
+            var maschera = (1UL << (fine - inizio)) - 1;
+
+            // Per ogni valore della fetta, gli indici (in ordine crescente) delle foto che la hanno così.
+            var secchi = new Dictionary<ulong, List<int>>();
+            foreach (var i in conImpronta)
+            {
+                var valore = (foto[i].Impronta!.Value >> inizio) & maschera;
+                if (!secchi.TryGetValue(valore, out var elenco)) secchi[valore] = elenco = [];
+                elenco.Add(i);
+            }
+
+            foreach (var elenco in secchi.Values)
+            {
+                for (var x = 0; x < elenco.Count && elenco[x] < locali; x++)
+                {
+                    for (var y = x + 1; y < elenco.Count; y++)
+                    {
+                        // La stessa coppia può condividere più fette: la si propone alla prima fetta che hanno in comune.
+                        var differenza = foto[elenco[x]].Impronta!.Value ^ foto[elenco[y]].Impronta!.Value;
+                        if (!FetteUgualiPrima(differenza, f)) yield return (elenco[x], elenco[y]);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>Stessa immagine salvata due volte: impronte vicine, stesse proporzioni, stesso istante di scatto.</summary>

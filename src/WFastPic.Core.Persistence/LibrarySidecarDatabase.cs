@@ -462,38 +462,151 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
     public SyncResult SyncScan(IReadOnlyList<ScannedPhoto> fotoScansionate, IReadOnlyCollection<string>? cartelleNonLette = null)
     {
         using var scope = Entra();
-        int nuove = 0, aggiornate = 0, invariate = 0;
-
         using var transaction = _connection.BeginTransaction();
 
         RinominaSoloMaiuscole(fotoScansionate, transaction);
+        var esito = SincronizzaFoto(fotoScansionate, transaction);
+
+        // La scansione è l'autorità per il contenuto della cartella.
+        var percorsiScansionati = fotoScansionate.Select(f => f.Identity.PathRelativo)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        RimuoviMancantiInterno(percorsiScansionati, cartelleNonLette, transaction);
+
+        transaction.Commit();
+        return esito;
+    }
+
+    /// <summary>
+    /// Come <see cref="SyncScan"/> ma per un blocco di una scansione a blocchi (<c>FolderScanner.ScanInBlocchi</c>):
+    /// inserisce le foto nuove e aggiorna quelle cambiate, senza mai togliere niente (le mancanti si tolgono
+    /// a fine scansione con <see cref="RimuoviMancanti"/>). Una transazione per blocco: la finestra non aspetta
+    /// la fine di una cartella da decine di migliaia di foto per avere le prime righe nel catalogo.
+    /// </summary>
+    public SyncResult SyncBlocco(IReadOnlyList<ScannedPhoto> blocco) => SyncBlocco(blocco, out _);
+
+    /// <param name="percorsiToccati">I percorsi delle foto inserite o aggiornate dal blocco (le invariate non ci sono).</param>
+    public SyncResult SyncBlocco(IReadOnlyList<ScannedPhoto> blocco, out IReadOnlyList<string> percorsiToccati)
+    {
+        using var scope = Entra();
+        using var transaction = _connection.BeginTransaction();
+
+        // Il giro sull'intero catalogo per le rinomine «solo maiuscole» serve solo se nel blocco c'è un
+        // percorso non trovato così com'è E il catalogo ha già qualcosa oltre a quello trovato.
+        var esistenti = LeggiEsistenti(blocco.Select(f => f.Identity.PathRelativo), transaction);
+        if (esistenti.Count < blocco.Count && ContaFotoInterno(transaction) > esistenti.Count)
+            RinominaSoloMaiuscole(blocco.Where(f => !esistenti.ContainsKey(f.Identity.PathRelativo)).ToList(), transaction);
+
+        var toccati = new List<string>();
+        var esito = SincronizzaFoto(blocco, transaction, toccati);
+        transaction.Commit();
+        percorsiToccati = toccati;
+        return esito;
+    }
+
+    private long ContaFotoInterno(SqliteTransaction transaction)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "SELECT COUNT(*) FROM photos;";
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    /// <summary>
+    /// Toglie dal catalogo le foto non più presenti: quelle il cui percorso non è in <paramref name="percorsiPresenti"/>
+    /// e che non stanno dentro una sottocartella illeggibile. Restituisce gli id tolti.
+    /// </summary>
+    public IReadOnlyList<long> RimuoviMancanti(IReadOnlyCollection<string> percorsiPresenti, IReadOnlyCollection<string>? cartelleNonLette = null)
+    {
+        using var scope = Entra();
+        using var transaction = _connection.BeginTransaction();
+        var presenti = percorsiPresenti as HashSet<string> ?? percorsiPresenti.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tolti = RimuoviMancantiInterno(presenti, cartelleNonLette, transaction);
+        transaction.Commit();
+        return tolti;
+    }
+
+    private List<long> RimuoviMancantiInterno(HashSet<string> percorsiScansionati, IReadOnlyCollection<string>? cartelleNonLette, SqliteTransaction transaction)
+    {
+        // Evitiamo un IN(...) per non superare il limite di parametri SQLite su cartelle molto grandi.
+        var mancanti = new List<long>();
+        using (var tutteLeFoto = _connection.CreateCommand())
+        {
+            tutteLeFoto.Transaction = transaction;
+            tutteLeFoto.CommandText = "SELECT id, path_relativo FROM photos;";
+            using var reader = tutteLeFoto.ExecuteReader();
+            while (reader.Read())
+            {
+                var percorso = reader.GetString(1);
+                if (!percorsiScansionati.Contains(percorso) && !DentroCartellaNonLetta(percorso, cartelleNonLette))
+                    mancanti.Add(reader.GetInt64(0));
+            }
+        }
+
+        using var delete = _connection.CreateCommand();
+        delete.Transaction = transaction;
+        delete.CommandText = "DELETE FROM photos WHERE id = $id;";
+        var parametro = delete.Parameters.Add("$id", SqliteType.Integer);
+        foreach (var id in mancanti)
+        {
+            parametro.Value = id;
+            delete.ExecuteNonQuery();
+        }
+        return mancanti;
+    }
+
+    private sealed record RigaEsistente(long Id, long Size, DateTime LastWriteUtc, double? Lat, double? Lon, bool GpsManuale, double? Alt, double? Dir);
+
+    /// <summary>Dimensione dei lotti per le interrogazioni «WHERE … IN (…)»: sotto il limite di parametri di SQLite.</summary>
+    public const int DimensioneLottoQuery = 400;
+
+    /// <summary>Le righe già presenti per questi percorsi (confronto esatto), con una query ogni <see cref="DimensioneLottoQuery"/> percorsi.</summary>
+    private Dictionary<string, RigaEsistente> LeggiEsistenti(IEnumerable<string> percorsi, SqliteTransaction transaction)
+    {
+        var risultato = new Dictionary<string, RigaEsistente>(StringComparer.Ordinal);
+        foreach (var lotto in percorsi.Chunk(DimensioneLottoQuery))
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = "SELECT id, size, last_write_utc, latitude, longitude, gps_manuale, altitude, direction, path_relativo FROM photos WHERE path_relativo IN ("
+                + string.Join(",", lotto.Select((_, i) => "$p" + i)) + ");";
+            for (var i = 0; i < lotto.Length; i++) cmd.Parameters.AddWithValue("$p" + i, lotto[i]);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                risultato[reader.GetString(8)] = new RigaEsistente(
+                    reader.GetInt64(0),
+                    reader.GetInt64(1),
+                    DateTime.Parse(reader.GetString(2)).ToUniversalTime(),
+                    reader.IsDBNull(3) ? null : reader.GetDouble(3),
+                    reader.IsDBNull(4) ? null : reader.GetDouble(4),
+                    reader.GetInt64(5) != 0,
+                    reader.IsDBNull(6) ? null : reader.GetDouble(6),
+                    reader.IsDBNull(7) ? null : reader.GetDouble(7));
+            }
+        }
+        return risultato;
+    }
+
+    private SyncResult SincronizzaFoto(IReadOnlyList<ScannedPhoto> fotoScansionate, SqliteTransaction transaction, List<string>? toccati = null)
+    {
+        int nuove = 0, aggiornate = 0, invariate = 0;
+        var esistenti = LeggiEsistenti(fotoScansionate.Select(f => f.Identity.PathRelativo), transaction);
 
         foreach (var foto in fotoScansionate)
         {
-            using var select = _connection.CreateCommand();
-            select.Transaction = transaction;
-            select.CommandText = "SELECT id, size, last_write_utc, latitude, longitude, gps_manuale, altitude, direction FROM photos WHERE path_relativo = $path;";
-            select.Parameters.AddWithValue("$path", foto.Identity.PathRelativo);
-
-            using var reader = select.ExecuteReader();
-            if (reader.Read())
+            if (esistenti.TryGetValue(foto.Identity.PathRelativo, out var riga))
             {
-                var id = reader.GetInt64(0);
-                var sizeEsistente = reader.GetInt64(1);
-                var lastWriteEsistente = DateTime.Parse(reader.GetString(2)).ToUniversalTime();
-                double? latEsistente = reader.IsDBNull(3) ? null : reader.GetDouble(3);
-                double? lonEsistente = reader.IsDBNull(4) ? null : reader.GetDouble(4);
-                var gpsManuale = reader.GetInt64(5) != 0;
-                double? altEsistente = reader.IsDBNull(6) ? null : reader.GetDouble(6);
-                double? dirEsistente = reader.IsDBNull(7) ? null : reader.GetDouble(7);
-                reader.Close();
+                var id = riga.Id;
+                var sizeEsistente = riga.Size;
+                var lastWriteEsistente = riga.LastWriteUtc;
 
                 // Con posizione corretta a mano il GPS letto dal file non conta (né per il confronto
                 // né per l'aggiornamento): resta quella scelta dall'utente.
                 var invariato = sizeEsistente == foto.Identity.Size
                     && lastWriteEsistente == foto.Identity.LastWriteUtc
-                    && (gpsManuale || (latEsistente == foto.Gps?.Latitude && lonEsistente == foto.Gps?.Longitude
-                        && altEsistente == foto.Gps?.Altitude && dirEsistente == foto.Gps?.Direction));
+                    && (riga.GpsManuale || (riga.Lat == foto.Gps?.Latitude && riga.Lon == foto.Gps?.Longitude
+                        && riga.Alt == foto.Gps?.Altitude && riga.Dir == foto.Gps?.Direction));
 
                 if (invariato)
                 {
@@ -528,11 +641,10 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
                 update.Parameters.AddWithValue("$id", id);
                 update.ExecuteNonQuery();
                 aggiornate++;
+                toccati?.Add(foto.Identity.PathRelativo);
             }
             else
             {
-                reader.Close();
-
                 using var insert = _connection.CreateCommand();
                 insert.Transaction = transaction;
                 insert.CommandText = """
@@ -561,37 +673,10 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
                 insertStato.ExecuteNonQuery();
 
                 nuove++;
+                toccati?.Add(foto.Identity.PathRelativo);
             }
         }
 
-        // La scansione è l'autorità per il contenuto della cartella. Evitiamo un IN(...) per non
-        // superare il limite di parametri SQLite su cartelle molto grandi.
-        var percorsiScansionati = fotoScansionate.Select(f => f.Identity.PathRelativo)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var mancanti = new List<long>();
-        using (var tutteLeFoto = _connection.CreateCommand())
-        {
-            tutteLeFoto.Transaction = transaction;
-            tutteLeFoto.CommandText = "SELECT id, path_relativo FROM photos;";
-            using var reader = tutteLeFoto.ExecuteReader();
-            while (reader.Read())
-            {
-                var percorso = reader.GetString(1);
-                if (!percorsiScansionati.Contains(percorso) && !DentroCartellaNonLetta(percorso, cartelleNonLette))
-                    mancanti.Add(reader.GetInt64(0));
-            }
-        }
-
-        foreach (var id in mancanti)
-        {
-            using var delete = _connection.CreateCommand();
-            delete.Transaction = transaction;
-            delete.CommandText = "DELETE FROM photos WHERE id = $id;";
-            delete.Parameters.AddWithValue("$id", id);
-            delete.ExecuteNonQuery();
-        }
-
-        transaction.Commit();
         return new SyncResult(nuove, aggiornate, invariate);
     }
 
@@ -639,39 +724,57 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
     {
         using var scope = Entra();
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = """
-            SELECT p.id, p.path_relativo, p.size, p.last_write_utc, p.capture_date,
-                   s.stato, s.rating, p.latitude, p.longitude, p.gps_manuale, p.altitude, p.direction,
-                   CASE WHEN p.volti_cercati >= 1 THEN (SELECT COUNT(*) FROM volti v WHERE v.photo_id = p.id) END,
-                   p.volti_cercati
-            FROM photos p
-            JOIN selection_state s ON s.photo_id = p.id
-            ORDER BY p.capture_date IS NULL, p.capture_date, p.path_relativo;
-            """;
+        cmd.CommandText = SelectFoto + " ORDER BY p.capture_date IS NULL, p.capture_date, p.path_relativo;";
 
         using var reader = cmd.ExecuteReader();
         var risultato = new List<PhotoRecord>();
-        while (reader.Read())
-        {
-            risultato.Add(new PhotoRecord(
-                Id: reader.GetInt64(0),
-                PathRelativo: reader.GetString(1),
-                Size: reader.GetInt64(2),
-                LastWriteUtc: DateTime.Parse(reader.GetString(3)).ToUniversalTime(),
-                CaptureDate: reader.IsDBNull(4) ? null : DateTime.Parse(reader.GetString(4)),
-                Stato: reader.GetString(5),
-                Rating: reader.GetInt32(6),
-                Latitude: reader.IsDBNull(7) ? null : reader.GetDouble(7),
-                Longitude: reader.IsDBNull(8) ? null : reader.GetDouble(8),
-                GpsManuale: reader.GetInt64(9) != 0,
-                Altitude: reader.IsDBNull(10) ? null : reader.GetDouble(10),
-                Direction: reader.IsDBNull(11) ? null : reader.GetDouble(11),
-                NumeroVolti: reader.IsDBNull(12) ? null : reader.GetInt32(12),
-                PersoneAnalizzate: reader.GetInt64(13) >= VersioneAnalisiPersone));
-        }
-
+        while (reader.Read()) risultato.Add(LeggiRecord(reader));
         return risultato;
     }
+
+    /// <summary>
+    /// Le foto con questi percorsi relativi (quelle che non ci sono nel catalogo mancano dal risultato), con una
+    /// interrogazione ogni <see cref="DimensioneLottoQuery"/> percorsi invece di una per foto. Nessun ordine garantito.
+    /// </summary>
+    public IReadOnlyList<PhotoRecord> GetPhotosByPath(IEnumerable<string> percorsiRelativi)
+    {
+        using var scope = Entra();
+        var risultato = new List<PhotoRecord>();
+        foreach (var lotto in percorsiRelativi.Chunk(DimensioneLottoQuery))
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = SelectFoto + " WHERE p.path_relativo IN (" + string.Join(",", lotto.Select((_, i) => "$p" + i)) + ");";
+            for (var i = 0; i < lotto.Length; i++) cmd.Parameters.AddWithValue("$p" + i, lotto[i]);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) risultato.Add(LeggiRecord(reader));
+        }
+        return risultato;
+    }
+
+    private const string SelectFoto = """
+        SELECT p.id, p.path_relativo, p.size, p.last_write_utc, p.capture_date,
+               s.stato, s.rating, p.latitude, p.longitude, p.gps_manuale, p.altitude, p.direction,
+               CASE WHEN p.volti_cercati >= 1 THEN (SELECT COUNT(*) FROM volti v WHERE v.photo_id = p.id) END,
+               p.volti_cercati
+        FROM photos p
+        JOIN selection_state s ON s.photo_id = p.id
+        """;
+
+    private static PhotoRecord LeggiRecord(SqliteDataReader reader) => new(
+        Id: reader.GetInt64(0),
+        PathRelativo: reader.GetString(1),
+        Size: reader.GetInt64(2),
+        LastWriteUtc: DateTime.Parse(reader.GetString(3)).ToUniversalTime(),
+        CaptureDate: reader.IsDBNull(4) ? null : DateTime.Parse(reader.GetString(4)),
+        Stato: reader.GetString(5),
+        Rating: reader.GetInt32(6),
+        Latitude: reader.IsDBNull(7) ? null : reader.GetDouble(7),
+        Longitude: reader.IsDBNull(8) ? null : reader.GetDouble(8),
+        GpsManuale: reader.GetInt64(9) != 0,
+        Altitude: reader.IsDBNull(10) ? null : reader.GetDouble(10),
+        Direction: reader.IsDBNull(11) ? null : reader.GetDouble(11),
+        NumeroVolti: reader.IsDBNull(12) ? null : reader.GetInt32(12),
+        PersoneAnalizzate: reader.GetInt64(13) >= VersioneAnalisiPersone);
 
     /// <summary>
     /// Aggiorna solo lo stato di selezione (None|Selected|Reject). "Reject" non cancella mai il file:

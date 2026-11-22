@@ -217,7 +217,8 @@ public partial class MainWindow
                             foto.PersoneAnalizzate = true;
                             MostraAvanzamentoVolti(completate, daAnalizzare.Count, cronometro.Elapsed, T("Persone") + " ");
                             // Il pannello si riempie mentre l'analisi va avanti, non solo alla fine.
-                            if (completate % 25 == 0) AggiornaPannelloPersone();
+                            // Con migliaia di foto il pannello si ricostruisce più di rado (ogni giro rilegge tutti i volti dal sidecar).
+                            if (completate % Math.Max(25, daAnalizzare.Count / 40) == 0) AggiornaPannelloPersone();
                         });
                     }
                     catch (Exception) when (!token.IsCancellationRequested)
@@ -306,6 +307,7 @@ public partial class MainWindow
         }
 
         MiniaturePanel.Visibility = Visibility.Visible;
+        MiniatureProgressBar.IsIndeterminate = false;
         MiniatureProgressBar.Maximum = totale;
         MiniatureProgressBar.Value = completate;
         MiniatureText.Text = etichetta + StimaAvanzamento.Descrivi(completate, totale, trascorso);

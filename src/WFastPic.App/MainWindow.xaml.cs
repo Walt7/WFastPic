@@ -27,7 +27,7 @@ public partial class MainWindow : Window
 
     private static readonly string[] Filtri = ["Tutte", "Selezionate", "Scarti", "Geolocalizzate", "Con volti", FiltroDaScartare, FiltroDoppioni];
 
-    private readonly ObservableCollection<PhotoGridItem> _visibili = new();
+    private readonly ElencoFoto _visibili = new();
     private readonly List<PhotoGridItem> _tutte = new();
     private readonly Dictionary<long, PhotoGridItem> _perId = new();
     private readonly Dictionary<int, List<PhotoGridItem>> _gruppi = new();
@@ -149,6 +149,7 @@ public partial class MainWindow : Window
     private void ChiudiSessione()
     {
         SalvaImpostazioni();
+        _ctsRiallineamento?.Cancel();
         _thumbnailLoader?.Annulla();
         _exportCts?.Cancel();
         FermaRicercaVolti();
@@ -202,9 +203,30 @@ public partial class MainWindow : Window
         await CaricaCartellaAsync(percorso);
     }
 
+    private CancellationTokenSource? _ctsRiallineamento;
+    private Task _riallineamento = Task.CompletedTask;
+    private bool _riallineamentoInCorso;
+
+    /// <summary>
+    /// Apre una cartella «un poco alla volta», così la finestra risponde subito anche con decine di migliaia di foto:
+    /// <list type="number">
+    /// <item>dal catalogo (<c>.wfastpic/library.db</c>) le foto già note compaiono subito, in un colpo solo (nessuna lettura
+    /// dei file, nessun file-stat);</item>
+    /// <item>poi, in background e a blocchi (<see cref="RiallineaCartellaAsync"/>), la cartella si rilegge da disco: le foto
+    /// nuove o cambiate si aggiungono alla griglia man mano, quelle sparite si tolgono. Cartella mai catalogata: la griglia
+    /// si riempie a blocchi mentre si legge;</item>
+    /// <item>le miniature si caricano solo per le celle visibili (vedi <see cref="ThumbnailCacheLoader"/>) e le analisi pesanti
+    /// (doppioni, volti, qualità) partono a lettura finita, una foto alla volta, e riprendono da dove erano arrivate.</item>
+    /// </list>
+    /// Aprire un'altra cartella annulla tutto quello che è ancora in corso.
+    /// </summary>
     private async Task CaricaCartellaAsync(string cartella)
     {
         var richiesta = ++_richiestaCaricamentoCartella;
+        // Si ferma subito il riallineamento della cartella che si lascia (si aspetta più sotto, prima di chiudere il suo database).
+        _ctsRiallineamento?.Cancel();
+        _ctsRiallineamento = null;
+        var riallineamentoPrecedente = _riallineamento;
         FermaRicercaVolti();
         // I segnaposto della mappa sono foto (id) della cartella che si lascia.
         if (MapOverlay.Visibility == Visibility.Visible) ChiudiMappa();
@@ -226,13 +248,14 @@ public partial class MainWindow : Window
         _db = null;
 
         _tutte.Clear();
-        _visibili.Clear();
+        _visibili.Sostituisci([]);
         _perId.Clear();
         _gruppi.Clear();
         AzzeraDoppioni();
         _conteggioSelezionate = 0;
         _conteggioScarti = 0;
         _filtroIndice = 0;
+        _riallineamentoInCorso = false;
         TogliSelezioneAttiva();
         _miniatureCompletate = 0;
         _miniatureTotali = 0;
@@ -240,22 +263,9 @@ public partial class MainWindow : Window
 
         using var overlayDelay = MostraCaricamentoConRitardo(T("Lettura foto…"));
 
-        // Progress<T> riporta sul thread UI; si aggiorna al massimo ogni 100ms per non intasare il
-        // dispatcher con un evento per file su cartelle da migliaia di foto.
-        var cronometroScansione = Stopwatch.StartNew();
-        TimeSpan? ultimoAggiornamento = null;
-        var progressoScansione = new Progress<(int Elaborate, int Totale)>(p =>
-        {
-            if (richiesta != _richiestaCaricamentoCartella) return;
-            var adesso = cronometroScansione.Elapsed;
-            if (p.Elaborate < p.Totale && ultimoAggiornamento is { } ultimo && adesso - ultimo < TimeSpan.FromMilliseconds(100)) return;
-            ultimoAggiornamento = adesso;
-
-            CaricamentoProgressBar.IsIndeterminate = p.Totale == 0;
-            CaricamentoProgressBar.Maximum = Math.Max(1, p.Totale);
-            CaricamentoProgressBar.Value = p.Elaborate;
-            CaricamentoDettaglioText.Text = StimaAvanzamento.Descrivi(p.Elaborate, p.Totale, adesso);
-        });
+        // Il riallineamento precedente esce al primo punto di annullamento: va atteso, altrimenti userebbe un database già chiuso.
+        try { await riallineamentoPrecedente; }
+        catch (Exception) { /* annullato o interrotto: non interessa più */ }
 
         if (selectionManagerPrecedente is not null)
         {
@@ -265,30 +275,19 @@ public partial class MainWindow : Window
         dbPrecedente?.Dispose();
 
         LibrarySidecarDatabase db;
-        IReadOnlyList<PhotoRecord> records;
-        HashSet<long> conVideo;
-        Dictionary<long, EditRecipe> ricette;
+        List<PhotoGridItem> elementi;
         IReadOnlyDictionary<long, QualitaSalvata> qualita;
         IReadOnlyDictionary<long, (ulong Impronta, double Rapporto)> impronte;
         try
         {
-            (db, records, conVideo, ricette, qualita, impronte) = await Task.Run(() =>
+            // Solo il catalogo: una lettura del database, niente file. Anche la creazione degli elementi (semplici oggetti
+            // di dati) avviene fuori dal thread dell'interfaccia.
+            (db, elementi, qualita, impronte) = await Task.Run(() =>
             {
                 var database = LibrarySidecarDatabase.OpenOrCreate(cartella);
                 try
                 {
-                    // Come Picasa: riaprire una cartella già vista legge solo le foto nuove o modificate.
-                    var scanned = FolderScanner.Scan(cartella, database.CreaRisolutoreMetadatiNoti(), progressoScansione);
-                    database.SyncScan(scanned);
-                    // Cartella madre: il lavoro già fatto nei sidecar delle sottocartelle entra qui, una volta sola.
-                    var importate = database.ImportaDaSidecarFigli();
-                    if (importate > 0) RegistroAttivita.Scrivi("cartella.import-figli", $"{importate} sottocartelle riversate in {cartella}");
                     var foto = database.GetAllPhotos();
-                    // File.Exists ×2 per foto: su un disco esterno con ~1300 foto non deve girare sul thread UI.
-                    var video = foto
-                        .Where(r => CompanionVideoDetector.TrovaVideoAbbinato(Path.Combine(cartella, r.PathRelativo)) is not null)
-                        .Select(r => r.Id)
-                        .ToHashSet();
                     // Per i simboli delle modifiche sulle miniature (ritaglio, raddrizzamento, colore).
                     var modifiche = database.GetAllRecipeJson()
                         .ToDictionary(r => r.Key, r => EditRecipeSerializer.FromJson(r.Value));
@@ -296,7 +295,8 @@ public partial class MainWindow : Window
                     var misure = database.GetQualita(MisuraQualita.Versione);
                     // Impronte delle miniature: i doppioni quasi uguali ci sono subito.
                     var giaCalcolate = database.GetImpronte(ImprontaPercettiva.Versione);
-                    return (database, foto, video, modifiche, misure, giaCalcolate);
+                    var nuovi = foto.Select(r => CreaElemento(cartella, r, modifiche)).ToList();
+                    return (database, nuovi, misure, giaCalcolate);
                 }
                 catch
                 {
@@ -322,38 +322,16 @@ public partial class MainWindow : Window
         }
 
         _db = db;
+        _riallineamentoInCorso = true;
         _selectionManager = new SelectionManager(_db);
         _selectionManager.ScritturaFallita += SelectionManager_ScritturaFallita;
         _thumbnailLoader = new ThumbnailCacheLoader(cartella, DispatcherQueue);
         _thumbnailLoader.ProgressoCambiato += ThumbnailLoader_ProgressoCambiato;
 
-        foreach (var record in records)
+        foreach (var item in elementi)
         {
-            var percorsoCompleto = Path.Combine(cartella, record.PathRelativo);
-            var item = new PhotoGridItem
-            {
-                Id = record.Id,
-                PathRelativo = record.PathRelativo,
-                PercorsoCompleto = percorsoCompleto,
-                FileSize = record.Size,
-                LastWriteUtc = record.LastWriteUtc,
-                CaptureDate = record.CaptureDate,
-                Latitude = record.Latitude,
-                Longitude = record.Longitude,
-                Altitude = record.Altitude,
-                Direction = record.Direction,
-                GpsManuale = record.GpsManuale,
-                NumeroVolti = record.NumeroVolti,
-                PersoneAnalizzate = record.PersoneAnalizzate,
-                HasVideo = conVideo.Contains(record.Id),
-                Stato = record.Stato,
-                Rating = record.Rating,
-            };
-
-            if (ricette.TryGetValue(item.Id, out var ricetta)) item.AggiornaModifiche(ricetta);
             _tutte.Add(item);
             _perId[item.Id] = item;
-
             if (item.Stato == StatoSelezione.Selected) _conteggioSelezionate++;
             if (item.Stato == StatoSelezione.Reject) _conteggioScarti++;
         }
@@ -375,6 +353,241 @@ public partial class MainWindow : Window
         PercorsoTextBox.Text = cartella;
         RegistraCartellaAperta(cartella);
         AggiornaPannelloPersone();
+
+        // La griglia è già usabile: il resto (video abbinati, lettura da disco) si fa in background.
+        var cts = new CancellationTokenSource();
+        _ctsRiallineamento = cts;
+        var iniziali = _tutte.ToList();
+        _riallineamento = RiallineaCartellaAsync(cartella, db, richiesta, iniziali, cts.Token);
+    }
+
+    private static PhotoGridItem CreaElemento(string cartella, PhotoRecord record, IReadOnlyDictionary<long, EditRecipe> ricette)
+    {
+        var item = new PhotoGridItem
+        {
+            Id = record.Id,
+            PathRelativo = record.PathRelativo,
+            PercorsoCompleto = Path.Combine(cartella, record.PathRelativo),
+            FileSize = record.Size,
+            LastWriteUtc = record.LastWriteUtc,
+            CaptureDate = record.CaptureDate,
+            Latitude = record.Latitude,
+            Longitude = record.Longitude,
+            Altitude = record.Altitude,
+            Direction = record.Direction,
+            GpsManuale = record.GpsManuale,
+            NumeroVolti = record.NumeroVolti,
+            PersoneAnalizzate = record.PersoneAnalizzate,
+            Stato = record.Stato,
+            Rating = record.Rating,
+        };
+        if (ricette.TryGetValue(item.Id, out var ricetta)) item.AggiornaModifiche(ricetta);
+        return item;
+    }
+
+    /// <summary>Stesso ordine del catalogo (<c>GetAllPhotos</c>): per data di scatto, senza data in fondo, poi per percorso.</summary>
+    private static readonly IComparer<PhotoGridItem> OrdineCronologico = Comparer<PhotoGridItem>.Create((a, b) =>
+    {
+        var confronto = (a.CaptureDate is null).CompareTo(b.CaptureDate is null);
+        if (confronto == 0 && a.CaptureDate is { } da && b.CaptureDate is { } db) confronto = da.CompareTo(db);
+        return confronto != 0 ? confronto : string.CompareOrdinal(a.PathRelativo, b.PathRelativo);
+    });
+
+    /// <summary>
+    /// Rilettura della cartella da disco, a blocchi e in background (le foto note non si rileggono, il catalogo si aggiorna
+    /// un blocco alla volta). Sulla griglia, in ordine: foto nuove o cambiate aggiunte a ogni blocco; a fine lettura le foto
+    /// sparite tolte e, se qualcosa è cambiato, elenco rimesso in ordine di data. Se non è cambiato niente (il caso normale
+    /// quando si riapre una cartella già vista) la griglia non viene toccata. Si ferma al blocco successivo se si apre
+    /// un'altra cartella.
+    /// </summary>
+    private async Task RiallineaCartellaAsync(string cartella, LibrarySidecarDatabase db, int richiesta, List<PhotoGridItem> iniziali, CancellationToken token)
+    {
+        var trascorso = Stopwatch.StartNew();
+        var totaleNoto = iniziali.Count;
+        var presenti = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var nonLette = new List<string>();
+        var nuoveFoto = new List<PhotoGridItem>();
+        var cambiato = false;
+        var ultimoAvviso = TimeSpan.Zero;
+
+        try
+        {
+            // I video abbinati (File.Exists ×2 per foto) si cercano a lotti, senza fermare la griglia.
+            _ = CercaVideoAbbinatiAsync(cartella, iniziali, richiesta, token);
+
+            var risolutore = await Task.Run(() => db.CreaRisolutoreMetadatiNoti(), token);
+            await foreach (var blocco in FolderScanner.ScanInBlocchiAsync(cartella, FolderScanner.DimensioneBloccoPredefinita, risolutore, nonLette, token))
+            {
+                foreach (var scansionata in blocco) presenti.Add(scansionata.Identity.PathRelativo);
+
+                var (esito, toccate) = await Task.Run(() =>
+                {
+                    var risultato = db.SyncBlocco(blocco, out var percorsiToccati);
+                    return (risultato, percorsiToccati.Count == 0 ? Array.Empty<PhotoRecord>() : db.GetPhotosByPath(percorsiToccati));
+                }, token);
+                if (token.IsCancellationRequested || richiesta != _richiestaCaricamentoCartella) return;
+
+                if (toccate.Count > 0)
+                {
+                    cambiato = true;
+                    var modifiche = await Task.Run(() => db.GetAllRecipeJson()
+                        .ToDictionary(r => r.Key, r => EditRecipeSerializer.FromJson(r.Value)), token);
+                    if (token.IsCancellationRequested || richiesta != _richiestaCaricamentoCartella) return;
+                    ApplicaBloccoLetto(cartella, toccate, modifiche, nuoveFoto);
+                }
+
+                // Un avviso ogni mezzo secondo basta: il resto sarebbe solo lavoro per il dispatcher.
+                if (trascorso.Elapsed - ultimoAvviso > TimeSpan.FromMilliseconds(500))
+                {
+                    ultimoAvviso = trascorso.Elapsed;
+                    MostraAvanzamentoLettura(presenti.Count, totaleNoto, trascorso.Elapsed);
+                }
+            }
+
+            var tolti = await Task.Run(() => db.RimuoviMancanti(presenti, nonLette), token);
+            if (token.IsCancellationRequested || richiesta != _richiestaCaricamentoCartella) return;
+
+            if (tolti.Count > 0)
+            {
+                cambiato = true;
+                var daTogliere = tolti.Select(id => _perId.GetValueOrDefault(id)).OfType<PhotoGridItem>().ToList();
+                foreach (var item in daTogliere)
+                {
+                    if (item.Stato == StatoSelezione.Selected) _conteggioSelezionate--;
+                    if (item.Stato == StatoSelezione.Reject) _conteggioScarti--;
+                    _perId.Remove(item.Id);
+                }
+                var rimossi = daTogliere.ToHashSet();
+                _tutte.RemoveAll(rimossi.Contains);
+                NascondiDallaGriglia(daTogliere);
+            }
+
+            if (cambiato) RimettiInOrdineDopoLettura();
+            RegistroAttivita.Scrivi("cartella.riallinea", $"{cartella}: {_tutte.Count} foto, {nuoveFoto.Count} nuove, {tolti.Count} tolte");
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || token.IsCancellationRequested)
+        {
+            return; // cartella cambiata o app chiusa
+        }
+        catch (Exception ex)
+        {
+            // Un errore di lettura (disco scollegato a metà…) non deve chiudere l'app: la griglia resta quella del catalogo.
+            if (richiesta == _richiestaCaricamentoCartella) StatusText.Text = T("Lettura della cartella interrotta: {0}", ex.Message);
+        }
+        finally
+        {
+            if (richiesta == _richiestaCaricamentoCartella)
+            {
+                _riallineamentoInCorso = false;
+                AggiornaAvanzamentoMiniature(); // nasconde la barra della lettura
+            }
+        }
+
+        if (richiesta != _richiestaCaricamentoCartella || token.IsCancellationRequested) return;
+
+        // Elenco completo: ora si può ripulire la cache e far partire le analisi (se le miniature sono già pronte).
+        _thumbnailLoader?.PulisciCacheObsoleta(_tutte);
+        if (_miniatureTotali > 0 && _miniatureCompletate >= _miniatureTotali) AvviaRicercaVolti();
+        AggiornaPannelloPersone();
+    }
+
+    /// <summary>
+    /// Aggiunge alla griglia le foto toccate dal blocco appena salvato nel catalogo: le nuove in coda (e alla coda delle
+    /// miniature), le cambiate (file modificato) al posto della vecchia voce, tenendo stato e voto che l'utente ha già dato.
+    /// </summary>
+    private void ApplicaBloccoLetto(string cartella, IReadOnlyList<PhotoRecord> record, IReadOnlyDictionary<long, EditRecipe> ricette, List<PhotoGridItem> nuoveFoto)
+    {
+        var daAggiungere = new List<PhotoGridItem>();
+        foreach (var r in record)
+        {
+            var item = CreaElemento(cartella, r, ricette);
+            if (_perId.TryGetValue(r.Id, out var vecchio))
+            {
+                // Dallo stato in memoria, non dal catalogo: una scrittura può essere ancora in coda.
+                item.Stato = vecchio.Stato;
+                item.Rating = vecchio.Rating;
+                var posizione = _tutte.IndexOf(vecchio);
+                if (posizione >= 0) _tutte[posizione] = item;
+                var inGriglia = _visibili.IndexOf(vecchio);
+                if (inGriglia >= 0) _visibili[inGriglia] = item;
+                _perId[item.Id] = item;
+                daAggiungere.Add(item); // miniatura nuova: il file è cambiato
+                continue;
+            }
+
+            _tutte.Add(item);
+            _perId[item.Id] = item;
+            if (item.Stato == StatoSelezione.Selected) _conteggioSelezionate++;
+            if (item.Stato == StatoSelezione.Reject) _conteggioScarti++;
+            nuoveFoto.Add(item);
+            daAggiungere.Add(item);
+            if (CorrispondeAlFiltro(item, Filtri[_filtroIndice]) && CorrispondeAllaPersona(item) && CorrispondeAllaSelezione(item))
+                _visibili.Add(item);
+        }
+
+        _thumbnailLoader?.Aggiungi(daAggiungere);
+        AggiornaStatusBar();
+        if (Griglia.SelectedItem is null) AssicuraSelezione();
+        _ = CercaVideoAbbinatiAsync(cartella, daAggiungere, _richiestaCaricamentoCartella, _ctsRiallineamento?.Token ?? CancellationToken.None);
+    }
+
+    /// <summary>Dopo una lettura che ha cambiato l'elenco: ordine cronologico, raffiche, doppioni e filtro, tenendo la foto selezionata.</summary>
+    private void RimettiInOrdineDopoLettura()
+    {
+        var selezionata = Griglia.SelectedItem as PhotoGridItem;
+        var ordinata = _tutte.OrderBy(i => i, OrdineCronologico).ToList();
+        _tutte.Clear();
+        _tutte.AddRange(ordinata);
+        RaggruppaRaffiche();
+        RicalcolaVotiAutomatici();
+        RaggruppaDoppioni();
+        RicaricaVociSelezioni();
+        ApplicaFiltro();
+        RipristinaSelezione(selezionata);
+        AggiornaStatusBar();
+    }
+
+    /// <summary>
+    /// Segna le foto con un video abbinato (Live Photo, Motion Photo) a lotti di 500: sono due File.Exists a foto,
+    /// su un disco esterno con decine di migliaia di foto non devono fermare né la griglia né l'apertura.
+    /// </summary>
+    private async Task CercaVideoAbbinatiAsync(string cartella, IReadOnlyList<PhotoGridItem> foto, int richiesta, CancellationToken token)
+    {
+        try
+        {
+            foreach (var lotto in foto.Chunk(500))
+            {
+                var conVideo = await Task.Run(() => lotto
+                    .Where(f => CompanionVideoDetector.TrovaVideoAbbinato(f.PercorsoCompleto) is not null)
+                    .ToList(), token);
+                if (token.IsCancellationRequested || richiesta != _richiestaCaricamentoCartella) return;
+                foreach (var item in conVideo) item.HasVideo = true;
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException)
+        {
+            // Cartella cambiata o disco scollegato: i badge dei video restano quelli trovati finora.
+        }
+    }
+
+    /// <summary>Barra in basso durante la lettura: «Lettura cartella… 340 di 1.300» (totale noto dal catalogo) o solo il conteggio.</summary>
+    private void MostraAvanzamentoLettura(int trovate, int totaleNoto, TimeSpan trascorso)
+    {
+        if (!_riallineamentoInCorso) return;
+        // Le miniature hanno la precedenza sulla barra, come per le analisi.
+        if (_miniatureCompletate < _miniatureTotali && _cronometroMiniature.Elapsed >= TimeSpan.FromMilliseconds(300)) return;
+
+        MiniaturePanel.Visibility = Visibility.Visible;
+        var conTotale = totaleNoto > 0 && trovate <= totaleNoto;
+        MiniatureProgressBar.IsIndeterminate = !conTotale;
+        if (conTotale)
+        {
+            MiniatureProgressBar.Maximum = totaleNoto;
+            MiniatureProgressBar.Value = trovate;
+        }
+        MiniatureText.Text = T("Lettura cartella…") + " " + (conTotale
+            ? StimaAvanzamento.Descrivi(trovate, totaleNoto, trascorso)
+            : Foto(trovate));
     }
 
     // --- Raffiche: foto scattate a pochi secondi di distanza ---
@@ -490,9 +703,7 @@ public partial class MainWindow : Window
         if (rimosse.Count > _visibili.Count / 2)
         {
             // Rimozione massiccia (es. Ctrl+A nel filtro Scarti): ricostruire costa meno di N Remove O(n).
-            var rimaste = _visibili.Where(i => !rimosse.Contains(i)).ToList();
-            _visibili.Clear();
-            foreach (var item in rimaste) _visibili.Add(item);
+            _visibili.Sostituisci(_visibili.Where(i => !rimosse.Contains(i)).ToList());
         }
         else
         {
@@ -553,7 +764,8 @@ public partial class MainWindow : Window
 
     private void Griglia_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (!args.InRecycleQueue && args.Item is PhotoGridItem { Thumbnail: null } item)
+        // Solo le celle che compaiono chiedono la miniatura (anche quelle che l'hanno già: si segnano come usate da poco).
+        if (!args.InRecycleQueue && args.Item is PhotoGridItem item)
         {
             _thumbnailLoader?.Priorita(item);
         }
@@ -582,14 +794,11 @@ public partial class MainWindow : Window
     private void ApplicaFiltro()
     {
         var filtro = Filtri[_filtroIndice];
-        _visibili.Clear();
         var foto = _tutte.Where(i => CorrispondeAlFiltro(i, filtro) && CorrispondeAllaPersona(i) && CorrispondeAllaSelezione(i));
         // Doppioni: un gruppo dopo l'altro (la copia senza data starebbe in fondo), anche nel viewer.
         if (filtro == FiltroDoppioni) foto = foto.OrderBy(i => i.DoppioneId);
-        foreach (var item in foto)
-        {
-            _visibili.Add(item);
-        }
+        // Una sola notifica alla griglia, non una per foto (con 20.000 foto cambiava il filtro in decine di secondi).
+        _visibili.Sostituisci(foto.ToList());
         if (VistaRaggruppata != _vistaRaggruppataAttiva) ApplicaModalitaGiorni();
         AggiornaFiltroUI();
         AssicuraSelezione();
@@ -661,7 +870,8 @@ public partial class MainWindow : Window
     /// <summary>Benvenuto senza cartella; messaggio se la cartella o il filtro non hanno foto.</summary>
     private void AggiornaStatoVuoto()
     {
-        if (_visibili.Count > 0)
+        // Cartella mai catalogata ancora in lettura: le prime foto arrivano a momenti, niente «Nessuna foto».
+        if (_visibili.Count > 0 || (_riallineamentoInCorso && _tutte.Count == 0))
         {
             StatoVuotoPanel.Visibility = Visibility.Collapsed;
             return;
@@ -701,12 +911,16 @@ public partial class MainWindow : Window
         AggiornaAvanzamentoMiniature();
 
         // Come Picasa: a griglia pronta parte la ricerca dei volti, senza rubare tempo alle miniature.
-        if (totale > 0 && completate >= totale) AvviaRicercaVolti();
+        // Con la cartella ancora in lettura l'elenco non è completo: le analisi partono a lettura finita.
+        if (totale > 0 && completate >= totale && !_riallineamentoInCorso) AvviaRicercaVolti();
     }
 
     /// <summary>Barra in basso, visibile solo finché mancano miniature: la griglia resta usabile.</summary>
     private void AggiornaAvanzamentoMiniature()
     {
+        // La barra della lettura della cartella resta finché la lettura non finisce.
+        if (_riallineamentoInCorso && (_miniatureTotali == 0 || _miniatureCompletate >= _miniatureTotali)) return;
+
         if (_miniatureTotali == 0 || _miniatureCompletate >= _miniatureTotali)
         {
             MiniaturePanel.Visibility = Visibility.Collapsed;
@@ -717,6 +931,7 @@ public partial class MainWindow : Window
         if (_cronometroMiniature.Elapsed < TimeSpan.FromMilliseconds(300)) return;
 
         MiniaturePanel.Visibility = Visibility.Visible;
+        MiniatureProgressBar.IsIndeterminate = false;
         MiniatureProgressBar.Maximum = _miniatureTotali;
         MiniatureProgressBar.Value = _miniatureCompletate;
         MiniatureText.Text = T("Miniature") + " " + StimaAvanzamento.Descrivi(

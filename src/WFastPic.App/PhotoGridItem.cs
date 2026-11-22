@@ -19,7 +19,13 @@ public sealed class PhotoGridItem : INotifyPropertyChanged
     public required long FileSize { get; init; }
     public required DateTime LastWriteUtc { get; init; }
     public DateTime? CaptureDate { get; init; }
-    public bool HasVideo { get; init; }
+    private bool _hasVideo;
+    /// <summary>Video abbinato (Live Photo, Motion Photo): si scopre in background dopo l'apertura della cartella.</summary>
+    public bool HasVideo
+    {
+        get => _hasVideo;
+        set { if (_hasVideo == value) return; _hasVideo = value; OnPropertyChanged(); }
+    }
     private double? _latitude;
     public double? Latitude
     {

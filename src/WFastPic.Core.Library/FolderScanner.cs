@@ -32,48 +32,111 @@ public static class FolderScanner
     {
         // Elenco completo prima di leggere i metadati: serve il totale per una barra di avanzamento vera.
         var nonLette = new List<string>();
-        var percorsi = ElencaFoto(cartella, radice: true, nonLette).ToList();
+        var percorsi = ElencaFile(cartella, radice: true, nonLette).ToList();
         foreach (var nonLetta in nonLette) cartelleNonLette?.Add(Path.GetRelativePath(cartella, nonLetta));
 
         var risultato = new List<ScannedPhoto>(percorsi.Count);
         progresso?.Report((0, percorsi.Count));
 
-        foreach (var path in percorsi)
+        foreach (var info in percorsi)
         {
-            var info = new FileInfo(path);
-            long dimensione;
-            try { dimensione = info.Length; }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                continue; // spostato o cancellato mentre si leggeva la cartella (OneDrive, Esplora file)
-            }
-            var identity = new PhotoIdentity(
-                PathRelativo: Path.GetRelativePath(cartella, path),
-                Size: dimensione,
-                LastWriteUtc: info.LastWriteTimeUtc);
-
-            var nota = giaNote?.Invoke(identity);
-            if (nota is not null)
-            {
-                risultato.Add(nota);
-            }
-            else
-            {
-                var metadata = PhotoMetadataReader.Read(path);
-                risultato.Add(new ScannedPhoto(identity, metadata.CaptureDate, metadata.Gps));
-            }
-
+            var foto = LeggiFoto(cartella, info, giaNote);
+            if (foto is null) continue; // spostata o cancellata mentre si leggeva la cartella (OneDrive, Esplora file)
+            risultato.Add(foto);
             progresso?.Report((risultato.Count, percorsi.Count));
         }
 
         return risultato;
     }
 
+    /// <summary>Dimensione predefinita dei blocchi della scansione a blocchi.</summary>
+    public const int DimensioneBloccoPredefinita = 300;
+
+    /// <summary>
+    /// Come <see cref="Scan"/> ma a blocchi e pigra: l'elenco dei file e la lettura dei metadati procedono un blocco
+    /// alla volta, così chi la consuma può mostrare le prime foto (e salvarle nel catalogo) mentre la cartella è
+    /// ancora in lettura, invece di aspettare l'elenco completo di decine di migliaia di file. L'ordine è quello di
+    /// <see cref="Scan"/> (cartella, poi sottocartelle in ordine alfabetico); nessun blocco è vuoto; l'ultimo può essere
+    /// più corto. Le sottocartelle illeggibili finiscono in <paramref name="cartelleNonLette"/> a fine enumerazione.
+    /// </summary>
+    public static IEnumerable<IReadOnlyList<ScannedPhoto>> ScanInBlocchi(
+        string cartella,
+        int dimensioneBlocco = DimensioneBloccoPredefinita,
+        Func<PhotoIdentity, ScannedPhoto?>? giaNote = null,
+        ICollection<string>? cartelleNonLette = null,
+        CancellationToken token = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(dimensioneBlocco, 1);
+        var nonLette = new List<string>();
+        var blocco = new List<ScannedPhoto>(dimensioneBlocco);
+
+        foreach (var info in ElencaFile(cartella, radice: true, nonLette))
+        {
+            token.ThrowIfCancellationRequested();
+            var foto = LeggiFoto(cartella, info, giaNote);
+            if (foto is null) continue;
+            blocco.Add(foto);
+            if (blocco.Count < dimensioneBlocco) continue;
+            yield return blocco;
+            blocco = new List<ScannedPhoto>(dimensioneBlocco);
+        }
+
+        foreach (var nonLetta in nonLette) cartelleNonLette?.Add(Path.GetRelativePath(cartella, nonLetta));
+        if (blocco.Count > 0) yield return blocco;
+    }
+
+    /// <summary>
+    /// <see cref="ScanInBlocchi"/> come flusso asincrono: ogni blocco si legge su un thread del pool (il thread che
+    /// consuma, di solito quello dell'interfaccia, non aspetta mai il disco) e l'annullamento ferma la lettura al
+    /// file successivo.
+    /// </summary>
+    public static async IAsyncEnumerable<IReadOnlyList<ScannedPhoto>> ScanInBlocchiAsync(
+        string cartella,
+        int dimensioneBlocco = DimensioneBloccoPredefinita,
+        Func<PhotoIdentity, ScannedPhoto?>? giaNote = null,
+        ICollection<string>? cartelleNonLette = null,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token = default)
+    {
+        using var blocchi = ScanInBlocchi(cartella, dimensioneBlocco, giaNote, cartelleNonLette, token).GetEnumerator();
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!await Task.Run(blocchi.MoveNext, token).ConfigureAwait(false)) yield break;
+            yield return blocchi.Current;
+        }
+    }
+
+    private static ScannedPhoto? LeggiFoto(string cartella, FileInfo info, Func<PhotoIdentity, ScannedPhoto?>? giaNote)
+    {
+        long dimensione;
+        DateTime ultimaModificaUtc;
+        try
+        {
+            dimensione = info.Length;
+            ultimaModificaUtc = info.LastWriteTimeUtc;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+
+        var identity = new PhotoIdentity(
+            PathRelativo: Path.GetRelativePath(cartella, info.FullName),
+            Size: dimensione,
+            LastWriteUtc: ultimaModificaUtc);
+
+        var nota = giaNote?.Invoke(identity);
+        if (nota is not null) return nota;
+
+        var metadata = PhotoMetadataReader.Read(info.FullName);
+        return new ScannedPhoto(identity, metadata.CaptureDate, metadata.Gps);
+    }
+
     /// <summary>
     /// Quante foto supportate ha la cartella (sottocartelle comprese, con le stesse esclusioni di <see cref="Scan"/>):
     /// solo l'elenco dei file, senza leggere né EXIF né dimensioni. Serve a capire se una cartella è già tutta catalogata.
     /// </summary>
-    public static int ContaFoto(string cartella) => ElencaFoto(cartella, radice: true, []).Count();
+    public static int ContaFoto(string cartella) => ElencaFile(cartella, radice: true, []).Count();
 
     /// <summary>File che segna una cartella di export: la scansione non la visita (i JPEG lì dentro sono copie).</summary>
     public const string FileSegnoExport = ".wfastpic-export";
@@ -133,14 +196,16 @@ public static class FolderScanner
         catch (IOException) { return true; } // collegamento illeggibile: meglio saltarlo
     }
 
-    private static IEnumerable<string> ElencaFoto(string cartella, bool radice, List<string> nonLette)
+    // FileInfo dall'enumerazione stessa: dimensione e data arrivano dalla lettura della cartella, senza una stat per file.
+    private static IEnumerable<FileInfo> ElencaFile(string cartella, bool radice, List<string> nonLette)
     {
         // Una sottocartella illeggibile conta per intero come non letta, anche se metà era già elencata.
-        List<string> foto, figli;
+        List<FileInfo> foto;
+        List<string> figli;
         try
         {
-            foto = Directory.EnumerateFiles(cartella)
-                .Where(p => EstensioniSupportate.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase))
+            foto = new DirectoryInfo(cartella).EnumerateFiles()
+                .Where(f => EstensioniSupportate.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
                 .ToList();
             figli = new DirectoryInfo(cartella).EnumerateDirectories()
                 .Where(d => !DaSaltare(d))
@@ -157,7 +222,7 @@ public static class FolderScanner
         foreach (var file in foto) yield return file;
         foreach (var figlio in figli)
         {
-            foreach (var file in ElencaFoto(figlio, radice: false, nonLette)) yield return file;
+            foreach (var file in ElencaFile(figlio, radice: false, nonLette)) yield return file;
         }
     }
 }

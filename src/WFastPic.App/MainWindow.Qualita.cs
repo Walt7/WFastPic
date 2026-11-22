@@ -55,7 +55,7 @@ public partial class MainWindow
                         foto.Qualita = misure;
                         MostraAvanzamentoVolti(completate, daMisurare.Count, cronometro.Elapsed, T("Qualità") + " ");
                         // Le stelline compaiono mentre l'analisi va avanti, non solo alla fine.
-                        if (completate % 50 == 0) RicalcolaVotiAutomatici();
+                        if (completate % Math.Max(50, daMisurare.Count / 40) == 0) RicalcolaVotiAutomatici();
                     });
                 }
                 catch (Exception)
