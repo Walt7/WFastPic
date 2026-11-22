@@ -7,6 +7,12 @@ The app interface is in Italian: names of buttons and menus below are given as t
 ## Unreleased
 
 ### New
+- **Analyses follow your eyes**: the photo you are looking at (open in the viewer or selected in the grid) is analysed
+  right away (fingerprint, faces or people, quality and automatic ☆ rating) in an express lane that does not wait for the
+  background loops; if you change photo, the new one jumps ahead and work on the old one stops. Then come the photos
+  visible in the grid (settled 300 ms after the last scroll) and finally the rest, as before. Faces and rating show up in
+  the viewer as soon as they are ready. Analyses stay resumable with no duplicate work. Duplicate comparison stays
+  global (it needs the whole folder); only fingerprints follow the priority.
 - **Actions on the open photo**: in the viewer the **Copia** (Copy) button (or **Ctrl+C**) puts the photo on the
   clipboard with your edits applied (crop, straightening, rotate/flip, adjustments) and the file too, so it pastes
   into an image app as well as into File Explorer or a chat. With no edits it copies the original, not the

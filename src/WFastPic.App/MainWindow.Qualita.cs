@@ -33,12 +33,14 @@ public partial class MainWindow
             // I volti appena trovati sono ancora in coda di scrittura: servono per la nitidezza dei volti.
             await manager.SvuotaAsync();
 
-            for (var i = 0; i < daMisurare.Count && !token.IsCancellationRequested; i++)
+            var coda = new CodaConPriorita<PhotoGridItem>(daMisurare, f => f.Id, _priorita, TipoAnalisi.Qualita);
+            var fatte = 0;
+            while (!token.IsCancellationRequested)
             {
-                while (Viewer.IsAperto && !token.IsCancellationRequested) await Task.Delay(500);
-                if (token.IsCancellationRequested) break;
+                var esito = coda.Prossima(Viewer.IsAperto, out var foto);
+                if (esito == EsitoCoda.Attendi) { await Task.Delay(200); continue; }
+                if (esito == EsitoCoda.Finita || foto is null) break;
 
-                var foto = daMisurare[i];
                 try
                 {
                     var (bgra, w, h) = await PreviewDecoder.DecodePreviewBgraAsync(foto.PercorsoCompleto, MisuraQualita.LatoAnalisi);
@@ -48,7 +50,8 @@ public partial class MainWindow
                     manager.SalvaQualita(foto.Id, MisuraQualita.Versione, new QualitaSalvata(
                         misure.Nitidezza, misure.NitidezzaVolti, misure.Bruciati, misure.Chiusi, misure.Luminosita));
 
-                    var completate = i + 1;
+                    _priorita.Completa(TipoAnalisi.Qualita, foto.Id);
+                    var completate = ++fatte;
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         if (token.IsCancellationRequested) return;
@@ -61,6 +64,7 @@ public partial class MainWindow
                 catch (Exception)
                 {
                     // File illeggibile: si salta. Cartella cambiata (sidecar chiuso): il ciclo esce.
+                    _priorita.Completa(TipoAnalisi.Qualita, foto.Id);
                 }
             }
 

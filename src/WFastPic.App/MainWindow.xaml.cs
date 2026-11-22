@@ -246,6 +246,8 @@ public partial class MainWindow : Window
         var dbPrecedente = _db;
         _selectionManager = null;
         _db = null;
+        FermaCorsiaEspressa();
+        _priorita.Azzera();
 
         _tutte.Clear();
         _visibili.Sostituisci([]);
@@ -748,6 +750,9 @@ public partial class MainWindow : Window
         {
             _correnteEvidenziata = null;
         }
+
+        // Con il viewer aperto la foto in osservazione è la sua (evento FotoCorrenteCambiata).
+        if (!Viewer.IsAperto) ImpostaFotoAttenzione(_correnteEvidenziata);
     }
 
     private void SelectionBadge_Tapped(object sender, TappedRoutedEventArgs e)
@@ -765,6 +770,7 @@ public partial class MainWindow : Window
     private void Griglia_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         // Solo le celle che compaiono chiedono la miniatura (anche quelle che l'hanno già: si segnano come usate da poco).
+        if (args.Item is PhotoGridItem visibile) SegnaCellaVisibile(visibile, !args.InRecycleQueue);
         if (!args.InRecycleQueue && args.Item is PhotoGridItem item)
         {
             _thumbnailLoader?.Priorita(item);

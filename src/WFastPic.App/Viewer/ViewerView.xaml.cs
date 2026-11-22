@@ -32,6 +32,9 @@ public sealed partial class ViewerView : UserControl
     /// <summary>Viewer chiuso (Esc, pulsante, foto finite): la finestra riporta la tastiera alla griglia.</summary>
     internal event EventHandler? Chiuso;
 
+    /// <summary>La foto aperta è cambiata (null: viewer chiuso). Le analisi in background la passano davanti alle altre.</summary>
+    internal event EventHandler<PhotoGridItem?>? FotoCorrenteCambiata;
+
     internal bool IsAperto => _viewerAperto;
 
     /// <summary>Foto in osservazione (per riprendere da qui al prossimo avvio).</summary>
@@ -189,6 +192,7 @@ public sealed partial class ViewerView : UserControl
             if (da >= 0 && a >= 0) _direzioneNavigazione = Math.Sign(a - da);
         }
         _fotoViewerCorrente = foto;
+        FotoCorrenteCambiata?.Invoke(this, foto);
         _mostraOriginale = false;
         _gestoInCorso = false;
         _gestoTimer?.Stop();
@@ -914,6 +918,7 @@ public sealed partial class ViewerView : UserControl
         Visibility = Visibility.Collapsed;
         _viewerAperto = false;
         _fotoViewerCorrente = null;
+        FotoCorrenteCambiata?.Invoke(this, null);
         _fotoRicetta = null;
         _viewerPixelOriginali = null;
         _viewerPixelCorrenti = null;

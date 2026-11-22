@@ -48,6 +48,7 @@ public partial class MainWindow
         _identiche = null;
         _copieAltrove = new();
         _pixelDoppioni.Clear();
+        _improntaEspresse.Clear();
     }
 
     /// <summary>Impronte calcolate in passato (riapertura): i quasi uguali ci sono subito.</summary>
@@ -86,10 +87,17 @@ public partial class MainWindow
         return Task.Run(async () =>
         {
             var calcolate = new List<(PhotoGridItem Item, ulong Impronta, double Rapporto)>();
-            for (var i = 0; i < daCalcolare.Count && !token.IsCancellationRequested; i++)
+            // Impronte: economiche (miniature già in cache), con la corrente e le visibili davanti. Il confronto
+            // tra tutte le foto, invece, ha senso solo globale e resta in blocco.
+            var coda = new CodaConPriorita<(PhotoGridItem Item, string Miniatura)>(daCalcolare, d => d.Item.Id, _priorita, TipoAnalisi.Impronta);
+            var fatte = 0;
+            while (!token.IsCancellationRequested)
             {
-                while (Viewer.IsAperto && !token.IsCancellationRequested) await Task.Delay(500);
-                var (item, miniatura) = daCalcolare[i];
+                var esito = coda.Prossima(Viewer.IsAperto, out var voce);
+                if (esito == EsitoCoda.Attendi) { await Task.Delay(200); continue; }
+                if (esito == EsitoCoda.Finita) break;
+                var (item, miniatura) = voce;
+                fatte++;
                 try
                 {
                     if (!File.Exists(miniatura)) continue;
@@ -105,14 +113,25 @@ public partial class MainWindow
                     // Miniatura illeggibile: la foto resta fuori dai quasi uguali, non dagli identici.
                 }
 
-                if ((i + 1) % 25 == 0 || i + 1 == daCalcolare.Count)
+                _priorita.Completa(TipoAnalisi.Impronta, item.Id);
+                if (fatte % 25 == 0 || fatte == daCalcolare.Count)
                 {
-                    var completate = i + 1;
+                    var completate = fatte;
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         if (!token.IsCancellationRequested)
                             MostraAvanzamentoVolti(completate, daCalcolare.Count, cronometro.Elapsed, T("Doppioni") + " ");
                     });
+                }
+            }
+
+            // Impronte già fatte dalla corsia espressa (la foto corrente): entrano nel confronto come le altre.
+            foreach (var (item, _) in daCalcolare)
+            {
+                if (_improntaEspresse.TryGetValue(item.Id, out var e) && locali[item.Id].Foto.Impronta is null)
+                {
+                    calcolate.Add((item, e.Impronta, e.Rapporto));
+                    locali[item.Id] = (item.PercorsoCompleto, locali[item.Id].Foto with { Impronta = e.Impronta, Rapporto = e.Rapporto });
                 }
             }
 

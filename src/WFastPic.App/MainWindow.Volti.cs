@@ -5,6 +5,7 @@ using WFastPic.Core.Decoding;
 using WFastPic.Core.Library;
 using WFastPic.Core.Persistence;
 using WFastPic.Core.Persone;
+using WFastPic.Core.Processing;
 using WFastPic.Core.Selection;
 using static WFastPic.Core.Localizzazione.Testi;
 
@@ -39,6 +40,8 @@ public partial class MainWindow
         _ctsVolti?.Cancel();
         _ctsVolti = null;
         _ricercaVoltiAvviata = false;
+        FermaCorsiaEspressa();
+        _priorita.AzzeraRegistro();
     }
 
     private async void AvviaRicercaVolti()
@@ -51,6 +54,7 @@ public partial class MainWindow
         var cts = new CancellationTokenSource();
         _ctsVolti = cts;
         var token = cts.Token;
+        AvviaCorsiaEspressa(); // la foto che si sta guardando non aspetta i cicli
 
         // Per primi i doppioni: bastano le miniature appena pronte e finiscono in pochi secondi.
         try
@@ -67,7 +71,11 @@ public partial class MainWindow
             StatusText.Text = T("Ricerca dei doppioni interrotta: {0}", ex.Message);
         }
 
-        if (_riconoscimentoPersone is null) await ChiediRiconoscimentoPersoneAsync();
+        if (_riconoscimentoPersone is null)
+        {
+            await ChiediRiconoscimentoPersoneAsync();
+            AvviaCorsiaEspressa(); // ora si sa che volti salvare
+        }
         if (token.IsCancellationRequested) return;
 
         try
@@ -192,16 +200,19 @@ public partial class MainWindow
             try
             {
                 using var analizzatore = new AnalizzatorePersone(ModelliPersone.CartellaPredefinita);
-                for (var i = 0; i < daAnalizzare.Count && !token.IsCancellationRequested; i++)
+                var coda = new CodaConPriorita<PhotoGridItem>(daAnalizzare, f => f.Id, _priorita, TipoAnalisi.Volti);
+                var fatte = 0;
+                while (!token.IsCancellationRequested)
                 {
-                    while (Viewer.IsAperto && !token.IsCancellationRequested) await Task.Delay(500);
-                    if (token.IsCancellationRequested) break;
+                    // Prima la foto corrente e quelle visibili in griglia; con il viewer aperto la corsia espressa fa la corrente.
+                    var esito = coda.Prossima(Viewer.IsAperto, out var foto);
+                    if (esito == EsitoCoda.Attendi) { await Task.Delay(200); continue; }
+                    if (esito == EsitoCoda.Finita || foto is null) break;
 
-                    var foto = daAnalizzare[i];
                     try
                     {
                         // Nomi dati mentre l'analisi è in corso valgono subito anche per le foto che restano.
-                        if (i % 5 == 0) persone = PersoneNote();
+                        if (fatte % 5 == 0) persone = PersoneNote();
                         var (bgra, w, h) = await PreviewDecoder.DecodePreviewBgraAsync(foto.PercorsoCompleto, AnalizzatorePersone.LatoAnalisi);
                         var volti = analizzatore.Analizza(bgra, w, h);
                         var daSalvare = await GestionePersone.DaSalvareAsync(volti, persone, (b, lw, lh) => JpegBgra.CodificaAsync(b, lw, lh));
@@ -209,12 +220,14 @@ public partial class MainWindow
                         if (token.IsCancellationRequested) break;
                         manager.SalvaVoltiPersone(foto.Id, daSalvare);
 
-                        var completate = i + 1;
+                        _priorita.Completa(TipoAnalisi.Volti, foto.Id);
+                        var completate = ++fatte;
                         DispatcherQueue.TryEnqueue(() =>
                         {
                             if (token.IsCancellationRequested) return;
                             foto.NumeroVolti = daSalvare.Count;
                             foto.PersoneAnalizzate = true;
+                            if (Viewer.IsAperto && ReferenceEquals(foto, Viewer.FotoCorrente)) Viewer.AggiornaVoltiFotoCorrente();
                             MostraAvanzamentoVolti(completate, daAnalizzare.Count, cronometro.Elapsed, T("Persone") + " ");
                             // Il pannello si riempie mentre l'analisi va avanti, non solo alla fine.
                             // Con migliaia di foto il pannello si ricostruisce più di rado (ogni giro rilegge tutti i volti dal sidecar).
@@ -224,6 +237,7 @@ public partial class MainWindow
                     catch (Exception) when (!token.IsCancellationRequested)
                     {
                         // File illeggibile: si salta, l'analisi continua con la foto dopo.
+                        _priorita.Completa(TipoAnalisi.Volti, foto.Id);
                     }
                 }
             }
@@ -260,12 +274,14 @@ public partial class MainWindow
         var cronometro = Stopwatch.StartNew();
         return Task.Run(async () =>
         {
-            for (var i = 0; i < daAnalizzare.Count && !token.IsCancellationRequested; i++)
+            var coda = new CodaConPriorita<PhotoGridItem>(daAnalizzare, f => f.Id, _priorita, TipoAnalisi.Volti);
+            var fatte = 0;
+            while (!token.IsCancellationRequested)
             {
-                while (Viewer.IsAperto && !token.IsCancellationRequested) await Task.Delay(500);
-                if (token.IsCancellationRequested) break;
+                var esito = coda.Prossima(Viewer.IsAperto, out var foto);
+                if (esito == EsitoCoda.Attendi) { await Task.Delay(200); continue; }
+                if (esito == EsitoCoda.Finita || foto is null) break;
 
-                var foto = daAnalizzare[i];
                 try
                 {
                     var (bgra, w, h) = await PreviewDecoder.DecodePreviewBgraAsync(foto.PercorsoCompleto, RilevatoreVolti.LatoAnalisi);
@@ -273,7 +289,8 @@ public partial class MainWindow
                     if (token.IsCancellationRequested) break;
 
                     manager.SalvaVolti(foto.Id, volti);
-                    var completate = i + 1;
+                    _priorita.Completa(TipoAnalisi.Volti, foto.Id);
+                    var completate = ++fatte;
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         if (token.IsCancellationRequested) return;
@@ -284,6 +301,7 @@ public partial class MainWindow
                 catch (Exception) when (!token.IsCancellationRequested)
                 {
                     // File illeggibile: si salta, la ricerca continua con la foto dopo.
+                    _priorita.Completa(TipoAnalisi.Volti, foto.Id);
                 }
             }
 

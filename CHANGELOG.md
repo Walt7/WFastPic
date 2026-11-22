@@ -6,6 +6,12 @@ I dettagli tecnici (cause dei bug, file toccati) sono in [`doc/correzioni-e-novi
 ## Non ancora rilasciato
 
 ### Novità
+- **Le analisi seguono lo sguardo**: la foto che stai guardando (aperta nel viewer o selezionata in griglia) viene
+  analizzata subito (impronta, volti o persone, qualità e voto automatico ☆) in una corsia espressa, senza aspettare
+  i cicli in background; se cambi foto, la nuova passa davanti e il lavoro sulla vecchia si ferma. Poi vengono le foto
+  visibili in griglia (assestate 300 ms dopo l'ultimo scroll) e infine il resto, come prima. Volti e voto compaiono nel
+  viewer appena pronti. Le analisi restano riprendibili e senza doppio lavoro. Il confronto dei doppioni resta globale
+  (serve tutta la cartella); solo le impronte seguono la priorità.
 - **Azioni sulla foto aperta**: nel viewer il pulsante **Copia** (o **Ctrl+C**) mette negli appunti la foto con le
   modifiche già applicate (ritaglio, raddrizzamento, gira/specchia, regolazioni) e anche il file, così si incolla
   sia in un'app di immagini sia in Esplora file o in una chat. Senza modifiche copia l'originale, non la miniatura;

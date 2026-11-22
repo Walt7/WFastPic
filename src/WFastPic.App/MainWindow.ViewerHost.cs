@@ -12,6 +12,8 @@ public partial class MainWindow : IViewerHost
     private void InizializzaViewer()
     {
         Viewer.Inizializza(this);
+        // Corsia espressa: le analisi seguono la foto aperta; a viewer chiuso, quella selezionata in griglia.
+        Viewer.FotoCorrenteCambiata += (_, foto) => ImpostaFotoAttenzione(foto ?? Griglia.SelectedItem as PhotoGridItem);
         Viewer.Chiuso += (_, _) =>
         {
             RootSplitView.IsPaneOpen = _pannelloCartelleAperto;
