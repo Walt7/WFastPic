@@ -90,25 +90,25 @@ public class McpVoltiTests : IDisposable
         Assert.Equal("2024-08-15", primo["dal"]!.GetValue<string>());
 
         // Nome a due volti: gli altri due somiglianti (anche nell'altra cartella) vengono proposti.
-        var nome = Chiama("assegna_nome", JsonSerializer.Serialize(new { nome = "Laura", volti = new[] { Rif("A1.jpg"), Rif("A2.jpg") }, soprannome = "Lalla", chi_e = "amico" }));
+        var nome = Chiama("assegna_nome", JsonSerializer.Serialize(new { nome = "Marta", volti = new[] { Rif("A1.jpg"), Rif("A2.jpg") }, soprannome = "Lalla", chi_e = "amico" }));
         Assert.Equal(2, nome["volti_nominati"]!.GetValue<int>());
         Assert.Equal(2, nome["proposte_nuove"]!.GetValue<int>());
         Assert.Equal(2, Ricerca.Cerca(new FiltriFoto(Persone: ["Lalla"])).Count);
-        Assert.Equal(4, Ricerca.Cerca(new FiltriFoto(Persone: ["Laura"], AncheProposte: true)).Count);
+        Assert.Equal(4, Ricerca.Cerca(new FiltriFoto(Persone: ["Marta"], AncheProposte: true)).Count);
         Assert.Equal("amico", Ricerca.ElencoPersone().Single().Cerchia);
 
         var proposte = Chiama("volti_da_nominare", "{}")["proposte_da_confermare"]![0]!;
-        Assert.Equal("Laura", proposte["persona"]!.GetValue<string>());
+        Assert.Equal("Marta", proposte["persona"]!.GetValue<string>());
         Assert.Equal(2, proposte["volti"]!.GetValue<int>());
 
-        Assert.Throws<ArgumentException>(() => Chiama("conferma_volti", """{"persona":"Laura"}"""));
+        Assert.Throws<ArgumentException>(() => Chiama("conferma_volti", """{"persona":"Marta"}"""));
         var conferma = Chiama("conferma_volti", """{"persona":"lalla","tutte":true}""");
         Assert.Equal(2, conferma["volti_confermati"]!.GetValue<int>());
-        Assert.Equal(4, Ricerca.Cerca(new FiltriFoto(Persone: ["Laura"])).Count);
+        Assert.Equal(4, Ricerca.Cerca(new FiltriFoto(Persone: ["Marta"])).Count);
 
         var giorno = Chiama("persone_nel_giorno", """{"giorno":"2024-08-15"}""")[0]!;
         Assert.Equal(7, giorno["foto_con_volti"]!.GetValue<int>());
-        Assert.Equal("Laura", giorno["persone"]![0]!["nome"]!.GetValue<string>());
+        Assert.Equal("Marta", giorno["persone"]![0]!["nome"]!.GetValue<string>());
         Assert.Equal(4, giorno["persone"]![0]!["foto"]!.GetValue<int>());
         Assert.Equal(3, giorno["volti_senza_nome"]!.GetValue<int>());
         Assert.Empty(Chiama("persone_nel_giorno", """{"dal":"2024-08-16","al":"2024-08-20"}""").AsArray());
@@ -116,14 +116,14 @@ public class McpVoltiTests : IDisposable
         // Annulla la conferma (le proposte tornano), poi il nome (la persona creata sparisce).
         Chiama("annulla_volti", "{\"elenco\":true}");
         Assert.Contains("Annullata l'operazione 2", Strumenti.Chiama("annulla_volti", new JsonObject()));
-        Assert.Equal(2, Ricerca.Cerca(new FiltriFoto(Persone: ["Laura"])).Count);
+        Assert.Equal(2, Ricerca.Cerca(new FiltriFoto(Persone: ["Marta"])).Count);
         Assert.Contains("persona creata è stata tolta", Strumenti.Chiama("annulla_volti", new JsonObject()));
         Assert.Empty(Ricerca.ElencoPersone());
         Assert.Equal(2, Chiama("volti_da_nominare", "{}")["gruppi_totali"]!.GetValue<int>());
         Assert.Throws<InvalidOperationException>(() => Strumenti.Chiama("annulla_volti", new JsonObject()));
 
         var registro = Strumenti.Chiama("ultime_attivita", JsonNode.Parse("""{"tipo":"mcp.volti"}""")!.AsObject());
-        Assert.Contains("nome «Laura»", registro);
+        Assert.Contains("nome «Marta»", registro);
         Assert.Contains("annulla", registro);
     }
 
@@ -206,8 +206,8 @@ public class McpVoltiTests : IDisposable
             [A4.jpg]
             faces=rect64({riquadro}),c3
             [Contacts2]
-            c1=Laura Villa;;
-            c2=laura;;
+            c1=Marta Bianchi;;
+            c2=marta;;
             c3=amica@example.com;;
             """);
         // Un volto già confermato a mano come un'altra persona non cambia.
@@ -218,23 +218,23 @@ public class McpVoltiTests : IDisposable
         Assert.Equal(3, anteprima["volti_picasa"]!.GetValue<int>());
         Assert.Equal(2, anteprima["da_nominare"]!.GetValue<int>()); // l'email si salta
         Assert.Equal("amica@example.com", anteprima["email_da_decidere"]![0]!.GetValue<string>());
-        Assert.Equal(["laura", "Laura Villa"], anteprima["forse_la_stessa_persona"]![0]!.AsArray().Select(n => n!.GetValue<string>()).Order());
+        Assert.Equal(["marta", "Marta Bianchi"], anteprima["forse_la_stessa_persona"]![0]!.AsArray().Select(n => n!.GetValue<string>()).Order());
         Assert.Single(Ricerca.ElencoPersone()); // solo Giulia: l'anteprima non scrive
 
         var fatto = Chiama("importa_picasa", JsonSerializer.Serialize(new
         {
             cartella = _radice, esegui = true,
-            nomi = new Dictionary<string, string> { ["laura"] = "Laura Villa", ["amica@example.com"] = "Giulia" },
+            nomi = new Dictionary<string, string> { ["marta"] = "Marta Bianchi", ["amica@example.com"] = "Giulia" },
         }));
         Assert.Equal(2, fatto["volti_nominati"]!.GetValue<int>()); // A1 e A2; A4 era già Giulia
-        Assert.Equal(["Giulia", "Laura Villa"], Ricerca.ElencoPersone().Select(p => p.Nome));
-        Assert.Equal(2, Ricerca.Cerca(new FiltriFoto(Persone: ["Laura Villa"])).Count);
+        Assert.Equal(["Giulia", "Marta Bianchi"], Ricerca.ElencoPersone().Select(p => p.Nome));
+        Assert.Equal(2, Ricerca.Cerca(new FiltriFoto(Persone: ["Marta Bianchi"])).Count);
         // I volti somiglianti (A3 qui, B1 nell'altra cartella) ora sono proposti.
-        Assert.Equal(4, Ricerca.Cerca(new FiltriFoto(Persone: ["Laura Villa"], AncheProposte: true)).Count);
+        Assert.Equal(4, Ricerca.Cerca(new FiltriFoto(Persone: ["Marta Bianchi"], AncheProposte: true)).Count);
 
         Assert.Contains("persona creata è stata tolta", Strumenti.Chiama("annulla_volti", new JsonObject()));
         Assert.Equal(["Giulia"], Ricerca.ElencoPersone().Select(p => p.Nome));
-        Assert.Empty(Ricerca.Cerca(new FiltriFoto(Persone: ["Laura"], AncheProposte: true)));
+        Assert.Empty(Ricerca.Cerca(new FiltriFoto(Persone: ["Marta"], AncheProposte: true)));
     }
 
     [Fact]

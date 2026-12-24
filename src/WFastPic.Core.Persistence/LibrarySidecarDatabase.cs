@@ -470,7 +470,7 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
         // La scansione è l'autorità per il contenuto della cartella.
         var percorsiScansionati = fotoScansionate.Select(f => f.Identity.PathRelativo)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        RimuoviMancantiInterno(percorsiScansionati, cartelleNonLette, transaction);
+        RimuoviMancantiInterno(percorsiScansionati, cartelleNonLette, transaction, out _);
 
         transaction.Commit();
         return esito;
@@ -516,16 +516,19 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
     /// e che non stanno dentro una sottocartella illeggibile. Restituisce gli id tolti.
     /// </summary>
     public IReadOnlyList<long> RimuoviMancanti(IReadOnlyCollection<string> percorsiPresenti, IReadOnlyCollection<string>? cartelleNonLette = null)
+        => RimuoviMancanti(percorsiPresenti, cartelleNonLette, out _);
+
+    public IReadOnlyList<long> RimuoviMancanti(IReadOnlyCollection<string> percorsiPresenti, IReadOnlyCollection<string>? cartelleNonLette, out int riagganciate)
     {
         using var scope = Entra();
         using var transaction = _connection.BeginTransaction();
         var presenti = percorsiPresenti as HashSet<string> ?? percorsiPresenti.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var tolti = RimuoviMancantiInterno(presenti, cartelleNonLette, transaction);
+        var tolti = RimuoviMancantiInterno(presenti, cartelleNonLette, transaction, out riagganciate);
         transaction.Commit();
         return tolti;
     }
 
-    private List<long> RimuoviMancantiInterno(HashSet<string> percorsiScansionati, IReadOnlyCollection<string>? cartelleNonLette, SqliteTransaction transaction)
+    private List<long> RimuoviMancantiInterno(HashSet<string> percorsiScansionati, IReadOnlyCollection<string>? cartelleNonLette, SqliteTransaction transaction, out int riagganciate)
     {
         // Evitiamo un IN(...) per non superare il limite di parametri SQLite su cartelle molto grandi.
         var mancanti = new List<long>();
@@ -542,6 +545,9 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
             }
         }
 
+        var sostituite = RiagganciaRinominate(mancanti, percorsiScansionati, transaction);
+        riagganciate = sostituite.Count;
+
         using var delete = _connection.CreateCommand();
         delete.Transaction = transaction;
         delete.CommandText = "DELETE FROM photos WHERE id = $id;";
@@ -551,6 +557,8 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
             parametro.Value = id;
             delete.ExecuteNonQuery();
         }
+        // Per chi chiama sono sparite anche le righe nuove assorbite da quelle vecchie.
+        mancanti.AddRange(sostituite);
         return mancanti;
     }
 
@@ -964,11 +972,25 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
     /// <summary>volti_cercati: 1 = solo rilevamento (Windows), 2 = volti con impronta per riconoscere le persone.</summary>
     public const int VersioneAnalisiPersone = 2;
 
+    /// <summary>
+    /// App e server MCP possono analizzare la stessa cartella: se nel frattempo ai volti di questa foto è stato dato
+    /// un nome, un'analisi partita prima non deve riscriverli. Per rifarli c'è <see cref="AzzeraAnalisiVolti"/>.
+    /// </summary>
+    private bool VoltiGiaNominati(long photoId, SqliteTransaction transaction)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "SELECT EXISTS (SELECT 1 FROM volti WHERE photo_id = $id AND persona_id IS NOT NULL);";
+        cmd.Parameters.AddWithValue("$id", photoId);
+        return (long)cmd.ExecuteScalar()! != 0;
+    }
+
     /// <summary>Salva i volti con impronta di una foto (sostituendo quelli del solo rilevamento).</summary>
     public void SalvaVoltiPersone(long photoId, IReadOnlyList<VoltoDaSalvare> volti)
     {
         using var scope = Entra();
         using var transaction = _connection.BeginTransaction();
+        if (VoltiGiaNominati(photoId, transaction)) return;
 
         using (var cancella = _connection.CreateCommand())
         {
@@ -1183,6 +1205,7 @@ public sealed partial class LibrarySidecarDatabase : IDisposable
         using (var cancella = _connection.CreateCommand())
         {
             cancella.Transaction = transaction;
+            if (VoltiGiaNominati(photoId, transaction)) return;
             cancella.CommandText = "DELETE FROM volti WHERE photo_id = $id; UPDATE photos SET volti_cercati = 1 WHERE id = $id;";
             cancella.Parameters.AddWithValue("$id", photoId);
             cancella.ExecuteNonQuery();

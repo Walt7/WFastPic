@@ -37,7 +37,7 @@ public static class RigaDiComando
 
     /// <summary>
     /// «WFastPic.Mcp importa-picasa &lt;cartella&gt; [esegui] [nomi.json]»: come lo strumento importa_picasa, dal terminale.
-    /// Senza «esegui» è solo l'anteprima. nomi.json = {"nome in Picasa": "nome da usare", "x@gmail.com": ""}.
+    /// Senza «esegui» è solo l'anteprima. nomi.json = {"nome in Picasa": "nome da usare", "x@example.com": ""}.
     /// Va lanciato da un terminale normale (non da dentro Claude Desktop) perché scriva nel persone.db vero.
     /// </summary>
     public static int ImportaPicasa(string[] args)

@@ -58,7 +58,7 @@ public partial class MainWindow
                         foto.Qualita = misure;
                         MostraAvanzamentoVolti(completate, daMisurare.Count, cronometro.Elapsed, T("Qualità") + " ");
                         // Le stelline compaiono mentre l'analisi va avanti, non solo alla fine.
-                        if (completate % Math.Max(50, daMisurare.Count / 40) == 0) RicalcolaVotiAutomatici();
+                        if (completate % Math.Max(50, daMisurare.Count / 40) == 0) _ = RicalcolaVotiAutomaticiInBackgroundAsync();
                     });
                 }
                 catch (Exception)
@@ -68,12 +68,11 @@ public partial class MainWindow
                 }
             }
 
-            DispatcherQueue.TryEnqueue(() =>
+            DispatcherQueue.TryEnqueue(async () =>
             {
                 if (token.IsCancellationRequested) return;
                 MiniaturePanel.Visibility = Visibility.Collapsed;
-                RicalcolaVotiAutomatici();
-                if (Filtri[_filtroIndice] == FiltroDaScartare) ApplicaFiltro();
+                await RicalcolaVotiAutomaticiInBackgroundAsync();
             });
         }, token);
     }
@@ -88,26 +87,13 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Le stelline dipendono da tutta la cartella (percentili, raffiche, persone): si ricalcolano insieme.</summary>
-    private void RicalcolaVotiAutomatici()
-    {
-        var voti = VotoAutomatico.Calcola(_tutte
-            .Select(f => new FotoDaValutare(f.Id, f.Qualita, f.GroupId, _importanzaFoto.GetValueOrDefault(f.Id)))
-            .ToList());
-
-        foreach (var item in _tutte) item.VotoAuto = voti.GetValueOrDefault(item.Id);
-        AggiornaScartaSuggerite();
-        AggiornaMiglioriDoppioni();
-    }
-
     private bool _ricalcoloVotiInCorso;
     private bool _ricalcoloVotiDaRipetere;
 
     /// <summary>
-    /// Come <see cref="RicalcolaVotiAutomatici"/>, ma senza bloccare la finestra: con centinaia di migliaia di foto il
-    /// calcolo (ordinamenti su tutta la cartella) durava secondi sul thread della UI a ogni foto analizzata, e saltando
-    /// velocemente tra le foto l'app sembrava impiantata. Lo snapshot si prende qui, il calcolo gira fuori, i voti si
-    /// applicano a fette.
+    /// Le stelline dipendono da tutta la cartella (percentili, raffiche, persone) e si ricalcolano insieme, senza bloccare
+    /// la finestra: con centinaia di migliaia di foto il calcolo dura secondi. Lo snapshot si prende qui, il calcolo gira
+    /// fuori, i voti si applicano a fette.
     /// </summary>
     private async Task RicalcolaVotiAutomaticiInBackgroundAsync()
     {
@@ -143,6 +129,8 @@ public partial class MainWindow
                 if (!ReferenceEquals(manager, _selectionManager)) return;
                 AggiornaScartaSuggerite();
                 AggiornaMiglioriDoppioni();
+                // Il filtro dipende dai voti appena calcolati.
+                if (Filtri[_filtroIndice] == FiltroDaScartare) ApplicaFiltro();
             }
             while (_ricalcoloVotiDaRipetere);
         }
@@ -166,7 +154,7 @@ public partial class MainWindow
         }
 
         _importanzaFoto = importanza;
-        RicalcolaVotiAutomatici();
+        _ = RicalcolaVotiAutomaticiInBackgroundAsync();
     }
 
     // ---------------------------------------------------------------- "Da scartare?"

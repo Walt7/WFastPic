@@ -192,8 +192,8 @@ public static class Strumenti
             Strumento("importa_picasa",
                 "Prende i nomi dei volti che Picasa aveva marcato (file Picasa.ini nelle cartelle) e li dà ai volti trovati da WFastPic nelle " +
                 "stesse foto, come confermati: diventano campioni e il riconoscimento propone quelle persone nel resto dell'archivio. " +
-                "Prima chiamala senza esegui: è un'anteprima con i nomi, quelli che sono email e quelli forse uguali («walter» / «Walter " +
-                "Rodeghiero»), da far decidere all'utente; poi con esegui=true e, se serve, nomi per rinominare, unire o saltare. " +
+                "Prima chiamala senza esegui: è un'anteprima con i nomi, quelli che sono email e quelli forse uguali («mario» / «Mario " +
+                "Rossi»), da far decidere all'utente; poi con esegui=true e, se serve, nomi per rinominare, unire o saltare. " +
                 "Vale solo per le foto già analizzate (analizza_cartella). Non tocca i Picasa.ini né le foto; si annulla con annulla_volti.",
                 Schema(new JsonObject
                 {
@@ -203,7 +203,7 @@ public static class Strumenti
                     {
                         ["type"] = "object", ["additionalProperties"] = new JsonObject { ["type"] = "string" },
                         ["description"] = "Nome in Picasa → nome da usare in WFastPic (anche di una persona già nota, per unirli); \"\" = non importarlo. " +
-                                          "Es. {\"walter\": \"Walter Rodeghiero\", \"Rodeghiero Pierluigi\": \"Gigi\", \"x@gmail.com\": \"\"}.",
+                                          "Es. {\"mario\": \"Mario Rossi\", \"Rossi Giancarlo\": \"Gianni\", \"x@example.com\": \"\"}.",
                     },
                     ["limite"] = Prop("integer", "Quanti nomi elencare nell'anteprima (default 60)."),
                 })),

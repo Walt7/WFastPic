@@ -47,7 +47,7 @@ public class PicasaTests : IDisposable
             [IMG_2.JPG]
             faces=rect64(zzzz),bb22;rect64(0000000000000000),bb22
             [Contacts2]
-            aa11=Laura Villa;laura@example.com;
+            aa11=Marta Bianchi;marta@example.com;
             bb22=;solo@email;
             """);
 
@@ -55,7 +55,7 @@ public class PicasaTests : IDisposable
         Assert.Equal(2, volti.Count);
         Assert.Equal(("IMG_1.JPG", "aa11"), (volti[0].File, volti[0].Contatto));
         Assert.Equal(0.3, volti[0].X1, 3);
-        Assert.Equal("Laura Villa", contatti["AA11"]);
+        Assert.Equal("Marta Bianchi", contatti["AA11"]);
         Assert.False(contatti.ContainsKey("bb22")); // nome vuoto
         Assert.Equal([ini], VoltiPicasa.TrovaIni(_radice));
     }
@@ -71,13 +71,13 @@ public class PicasaTests : IDisposable
     [Fact]
     public void Nomi_forse_uguali_ma_non_uniti_da_soli()
     {
-        var coppie = VoltiPicasa.ForseUguali(["walter", "Walter Rodeghiero", "Rodeghiero Pierluigi", "Pierluigi Rodeghiero", "Anna Bellini", "Erika Pastori"]);
-        Assert.Contains(("walter", "Walter Rodeghiero"), coppie);
-        Assert.Contains(("Rodeghiero Pierluigi", "Pierluigi Rodeghiero"), coppie);
+        var coppie = VoltiPicasa.ForseUguali(["mario", "Mario Rossi", "Rossi Giancarlo", "Giancarlo Rossi", "Anna Bellini", "Sara Conti"]);
+        Assert.Contains(("mario", "Mario Rossi"), coppie);
+        Assert.Contains(("Rossi Giancarlo", "Giancarlo Rossi"), coppie);
         Assert.Equal(2, coppie.Count);
-        Assert.True(VoltiPicasa.EEmail("fortebraccio@gmail.com"));
+        Assert.True(VoltiPicasa.EEmail("qualcuno@example.com"));
         Assert.False(VoltiPicasa.EEmail("Anna Bellini"));
-        Assert.Equal(VoltiPicasa.Chiave(" Walter  rodeghiero"), VoltiPicasa.Chiave("walter Rodeghiero"));
+        Assert.Equal(VoltiPicasa.Chiave(" Mario  rossi"), VoltiPicasa.Chiave("mario Rossi"));
     }
 
     [Fact]
@@ -94,8 +94,8 @@ public class PicasaTests : IDisposable
             """);
         File.WriteAllText(Path.Combine(b, ".picasa.ini"), """
             [Contacts2]
-            c1=Walter Rodeghiero;;
-            c2=walter rodeghiero;;
+            c1=Mario Rossi;;
+            c2=mario rossi;;
             """);
         var volti = new List<(int, string, Riquadro)>
         {
@@ -106,7 +106,7 @@ public class PicasaTests : IDisposable
         var piano = VoltiPicasa.Pianifica(_radice, volti);
         Assert.Equal(3, piano.VoltiPicasa);
         Assert.Equal(1, piano.FileIni); // l'ini di B ha solo contatti
-        Assert.Equal([(1, "Walter Rodeghiero"), (2, "Walter Rodeghiero")], piano.Abbinati.OrderBy(x => x.Volto));
+        Assert.Equal([(1, "Mario Rossi"), (2, "Mario Rossi")], piano.Abbinati.OrderBy(x => x.Volto));
         Assert.Equal(1, piano.InFotoNonAnalizzate); // f2 non ha volti di WFastPic
         Assert.Equal(1, piano.CartelleNonAnalizzate[a]);
     }

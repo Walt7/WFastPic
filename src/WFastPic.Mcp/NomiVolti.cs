@@ -200,7 +200,11 @@ public static class NomiVolti
                 var esistenti = archivio.Elenco().Select(p => p.Id).ToHashSet();
                 foreach (var p in op.Persone)
                 {
-                    if (p.Creata) archivio.Elimina(p.Id);
+                    if (p.Creata)
+                    {
+                        // Creata da quell'operazione ma usata anche dopo: toglierla lascerebbe volti senza nome.
+                        if (!HaAncoraVolti(p.Id)) archivio.Elimina(p.Id);
+                    }
                     else if (esistenti.Contains(p.Id))
                     {
                         if (p.Campioni is not null) archivio.ImpostaCampioni(p.Id, p.Campioni.Select(Convert.FromBase64String).ToList());
@@ -296,30 +300,48 @@ public static class NomiVolti
                     foreach (var cartella in Volti.CartelleNote()) Sidecar(cartella);
                 var personePrima = archivio.Elenco().ToDictionary(p => p.Id);
 
-                var toccate = scrivi(Sidecar);
-
-                var note = GestionePersone.PersoneNote(archivio).Where(p => toccate.Contains(p.Id)).ToList();
-                if (riproponi && note.Count > 0)
-                    foreach (var db in aperti.Values) GestionePersone.Riproponi(db, note);
-
+                IReadOnlyCollection<long>? toccate = null;
+                var numero = 0;
                 var cambiati = new List<VoltoCambiato>();
-                foreach (var (cartella, db) in aperti)
+                var persone = new List<PersonaPrima>();
+                // Anche se una cartella si blocca a metà, quello che è già scritto deve potersi annullare.
+                void Ricorda()
                 {
-                    var primaQui = statiPrima[cartella];
-                    foreach (var dopo in db.GetStatiVolti())
+                    foreach (var (cartella, db) in aperti)
                     {
-                        if (primaQui.TryGetValue(dopo.Id, out var p) && (p.PersonaId != dopo.PersonaId || p.Stato != dopo.Stato))
-                            cambiati.Add(new VoltoCambiato(cartella, dopo.Id, p.PersonaId, p.Stato, dopo.PersonaId, dopo.Stato));
+                        var primaQui = statiPrima[cartella];
+                        foreach (var dopo in db.GetStatiVolti())
+                        {
+                            if (primaQui.TryGetValue(dopo.Id, out var p) && (p.PersonaId != dopo.PersonaId || p.Stato != dopo.Stato))
+                                cambiati.Add(new VoltoCambiato(cartella, dopo.Id, p.PersonaId, p.Stato, dopo.PersonaId, dopo.Stato));
+                        }
                     }
+
+                    persone = (toccate ?? []).Union(cambiati.SelectMany(c => new[] { c.PersonaPrima, c.PersonaDopo }.OfType<long>())).Distinct().Select(id => personePrima.TryGetValue(id, out var p)
+                        ? new PersonaPrima(id, false, p.Campioni.Select(Convert.ToBase64String).ToList(), p.Soprannome, p.Cerchia)
+                        : new PersonaPrima(id, true, null, null, null)).ToList();
+                    var operazioni = LeggiOperazioni();
+                    numero = operazioni.Count > 0 ? operazioni.Max(o => o.Numero) + 1 : 1;
+                    operazioni.Add(new OperazioneVolti(numero, DateTime.Now, descrizione, persone, cambiati));
+                    ScriviOperazioni(operazioni.Count > OperazioniTenute ? operazioni.Skip(operazioni.Count - OperazioniTenute).ToList() : operazioni);
                 }
 
-                var persone = toccate.Distinct().Select(id => personePrima.TryGetValue(id, out var p)
-                    ? new PersonaPrima(id, false, p.Campioni.Select(Convert.ToBase64String).ToList(), p.Soprannome, p.Cerchia)
-                    : new PersonaPrima(id, true, null, null, null)).ToList();
-                var operazioni = LeggiOperazioni();
-                var numero = operazioni.Count > 0 ? operazioni.Max(o => o.Numero) + 1 : 1;
-                operazioni.Add(new OperazioneVolti(numero, DateTime.Now, descrizione, persone, cambiati));
-                ScriviOperazioni(operazioni.Count > OperazioniTenute ? operazioni.Skip(operazioni.Count - OperazioniTenute).ToList() : operazioni);
+                try
+                {
+                    toccate = scrivi(Sidecar);
+
+                    var note = GestionePersone.PersoneNote(archivio).Where(p => toccate.Contains(p.Id)).ToList();
+                    if (riproponi && note.Count > 0)
+                        foreach (var db in aperti.Values) GestionePersone.Riproponi(db, note);
+
+                }
+                catch
+                {
+                    try { Ricorda(); }
+                    catch (Exception ex) { RegistroAttivita.Errore("mcp.volti", ex, "annullamento non salvato"); }
+                    throw;
+                }
+                Ricorda();
                 Volti.Invalida();
 
                 var nuoveProposte = cambiati.Count(c => c.StatoDopo == StatoPersona.Proposto && c.StatoPrima != StatoPersona.Proposto);
@@ -339,6 +361,12 @@ public static class NomiVolti
             }
         }
     }
+
+    private static bool HaAncoraVolti(long personaId) => Volti.CartelleNote().Where(Ricerca.HaSidecar).Any(cartella =>
+    {
+        using var db = LibrarySidecarDatabase.OpenOrCreate(cartella);
+        return db.GetStatiVolti().Any(v => v.PersonaId == personaId && v.Stato != StatoPersona.Proposto);
+    });
 
     private static List<OperazioneVolti> LeggiOperazioni()
     {

@@ -133,23 +133,23 @@ public class PersoneTests
         try
         {
             using var archivio = ArchivioPersone.Apri(percorso);
-            var laura = archivio.TrovaOCrea("Laura", null);
-            var walter = archivio.TrovaOCrea("Walter", null);
+            var marta = archivio.TrovaOCrea("Marta", null);
+            var mario = archivio.TrovaOCrea("Mario", null);
             var altra = archivio.TrovaOCrea("Altra", null);
 
-            archivio.Unisci(laura, walter);
-            archivio.Unisci(walter, altra); // catena: Laura → Walter → Altra
+            archivio.Unisci(marta, mario);
+            archivio.Unisci(mario, altra); // catena: Marta → Mario → Altra
 
             Assert.Equal(["Altra"], archivio.Elenco().Select(p => p.Nome));
-            Assert.Equal(altra, archivio.Unioni()[laura]);
-            Assert.Equal(altra, archivio.TrovaOCrea("laura", null)); // il nome unito porta alla persona che resta
-            Assert.Throws<InvalidOperationException>(() => archivio.Unisci(altra, laura));
+            Assert.Equal(altra, archivio.Unioni()[marta]);
+            Assert.Equal(altra, archivio.TrovaOCrea("marta", null)); // il nome unito porta alla persona che resta
+            Assert.Throws<InvalidOperationException>(() => archivio.Unisci(altra, marta));
 
-            archivio.AnnullaUnione(walter);
-            Assert.Equal(["Walter"], archivio.Elenco().Select(p => p.Nome).Where(n => n == "Walter"));
-            Assert.Equal(walter, archivio.Unioni()[laura]);
+            archivio.AnnullaUnione(mario);
+            Assert.Equal(["Mario"], archivio.Elenco().Select(p => p.Nome).Where(n => n == "Mario"));
+            Assert.Equal(mario, archivio.Unioni()[marta]);
 
-            archivio.AnnullaUnione(laura);
+            archivio.AnnullaUnione(marta);
             Assert.Equal(3, archivio.Elenco().Count);
             Assert.Empty(archivio.Unioni());
         }

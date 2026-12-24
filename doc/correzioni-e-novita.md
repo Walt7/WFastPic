@@ -29,9 +29,9 @@ Le scelte di architettura restano quelle di `AGENTS.md` (ADR-001).
 - Conseguenza nota: il bordo giallo copre la cella, non la sola foto.
 
 ### Persone: i nomi dati durante l'analisi non venivano applicati alle foto successive
-- **Sintomo:** molti volti di Laura non riconosciuti.
+- **Sintomo:** molti volti di Marta non riconosciuti.
 - **Dati reali (cartella Puglia, 236 volti analizzati):** su 168 volti senza nome, 105 somigliavano a
-  Laura con somiglianza ≥ 0,42 (la soglia di proposta) e non erano stati proposti.
+  Marta con somiglianza ≥ 0,42 (la soglia di proposta) e non erano stati proposti.
 - **Causa:** `AvviaAnalisiPersone` leggeva l'elenco delle persone una sola volta all'inizio. Un nome dato
   mentre l'analisi era in corso non valeva per le foto analizzate dopo.
 - **Fix** (`MainWindow.Volti.cs`, `MainWindow.Persone.cs`):
@@ -39,7 +39,7 @@ Le scelte di architettura restano quelle di `AGENTS.md` (ADR-001).
   - a fine analisi, e all'apertura di una cartella già analizzata, parte un giro di
     `RiproponiPersone` sui volti ancora senza nome (estratto da `AssegnaEAggiornaAsync`).
 - Le proposte restano "da confermare": non si assegna mai un nome senza conferma.
-- **Non modificato:** soglie (`SogliaProposta` 0,42, `SogliaGruppo` 0,40). Per Laura il 22 % delle
+- **Non modificato:** soglie (`SogliaProposta` 0,42, `SogliaGruppo` 0,40). Per Marta il 22 % delle
   coppie di volti già confermati sta sotto 0,42 (occhiali, cappelli, angolazioni): se dopo il fix mancano
   ancora riconoscimenti, abbassare la soglia di proposta verso 0,38 è il passo successivo.
 
@@ -168,5 +168,5 @@ Due sessioni hanno sviluppato insieme il pannello Persone; nell'integrazione:
 - `dotnet build WFastPic.slnx`: 0 errori di codice (con l'app chiusa).
 - `dotnet test tests/WFastPic.Core.Tests`: 152 superati.
 - **Da verificare a mano** (nessun accesso a mouse/tastiera da CLI): bordo giallo e Space in griglia e in
-  ritaglio, pannello cartelle nascosto nel viewer, menu di unione e pulsante Annulla, proposte di Laura
+  ritaglio, pannello cartelle nascosto nel viewer, menu di unione e pulsante Annulla, proposte di Marta
   dopo "Rianalizza le persone" o alla riapertura della cartella.

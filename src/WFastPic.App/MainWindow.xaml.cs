@@ -165,7 +165,9 @@ public partial class MainWindow : Window
 
         try
         {
-            selectionManager?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
+            // Si aspetta che la coda sia tutta su disco (dopo tanti scarti su un disco USB servono più di pochi secondi);
+            // il limite evita solo che la finestra resti appesa per sempre con il disco bloccato.
+            selectionManager?.DisposeAsync().AsTask().Wait(TimeSpan.FromMinutes(2));
         }
         catch (Exception)
         {
@@ -342,7 +344,7 @@ public partial class MainWindow : Window
         AssegnaImpronteSalvate(_tutte, impronte);
         _importanzaFoto = [];
         RaggruppaRaffiche();
-        RicalcolaVotiAutomatici();
+        _ = RicalcolaVotiAutomaticiInBackgroundAsync();
         RaggruppaDoppioni();
         RicaricaVociSelezioni();
         ApplicaFiltro();
@@ -411,6 +413,7 @@ public partial class MainWindow : Window
         var nuoveFoto = new List<PhotoGridItem>();
         var cambiato = false;
         var importate = 0;
+        var riagganciate = 0;
         var ultimoAvviso = TimeSpan.Zero;
 
         try
@@ -447,7 +450,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            var tolti = await Task.Run(() => db.RimuoviMancanti(presenti, nonLette), token);
+            var tolti = await Task.Run(() => db.RimuoviMancanti(presenti, nonLette, out riagganciate), token);
             if (token.IsCancellationRequested || richiesta != _richiestaCaricamentoCartella) return;
 
             if (tolti.Count > 0)
@@ -494,7 +497,7 @@ public partial class MainWindow : Window
         if (richiesta != _richiestaCaricamentoCartella || token.IsCancellationRequested) return;
 
         // Voti, selezioni e nomi appena importati sono solo nel catalogo: si ricarica (la seconda volta non importa più nulla).
-        if (importate > 0)
+        if (importate > 0 || riagganciate > 0)
         {
             _ = CaricaCartellaAsync(cartella);
             return;
@@ -554,7 +557,7 @@ public partial class MainWindow : Window
         _tutte.Clear();
         _tutte.AddRange(ordinata);
         RaggruppaRaffiche();
-        RicalcolaVotiAutomatici();
+        _ = RicalcolaVotiAutomaticiInBackgroundAsync();
         RaggruppaDoppioni();
         RicaricaVociSelezioni();
         ApplicaFiltro();

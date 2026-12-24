@@ -147,9 +147,17 @@ public static class AnalisiCartella
                 RegistroAttivita.Scrivi("mcp.analisi.salta-inventario", $"{radice}: già catalogata in {catalogo}, inventario dell'archivio saltato");
             else
             {
-                var scansione = await Task.Run(() => FolderScanner.Scan(catalogo, db.CreaRisolutoreMetadatiNoti(), progresso, nonLette), ct);
+                // A blocchi come nell'app: se il processo muore dopo ore, quello già letto resta nel catalogo.
+                var presenti = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var risolutore = await Task.Run(() => db.CreaRisolutoreMetadatiNoti(), ct);
+                await foreach (var blocco in FolderScanner.ScanInBlocchiAsync(catalogo, FolderScanner.DimensioneBloccoPredefinita, risolutore, nonLette, ct))
+                {
+                    foreach (var foto in blocco) presenti.Add(foto.Identity.PathRelativo);
+                    await Task.Run(() => db.SyncBlocco(blocco), ct);
+                    Aggiorna(stato with { Fatte = presenti.Count, Totale = 0, Avanzamento = $"{presenti.Count} foto lette" });
+                }
                 ct.ThrowIfCancellationRequested();
-                db.SyncScan(scansione, nonLette);
+                db.RimuoviMancanti(presenti, nonLette);
                 var importate = db.ImportaDaSidecarFigli();
                 if (importate > 0) RegistroAttivita.Scrivi("cartella.import-figli", $"{importate} sottocartelle riversate in {catalogo}");
                 Ricerca.RegistraCartella(catalogo);

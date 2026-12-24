@@ -136,7 +136,7 @@ public class McpTests : IDisposable
     [Fact]
     public void Registro_attivita_scrive_legge_e_il_server_mcp_lo_mostra()
     {
-        RegistroAttivita.Scrivi("persona.nome", "nome «Laura», 12 volti");
+        RegistroAttivita.Scrivi("persona.nome", "nome «Marta», 12 volti");
         RegistroAttivita.Errore("persona.unisci", new InvalidOperationException("prova"));
 
         var ultimi = RegistroAttivita.Ultimi(10);
@@ -144,7 +144,7 @@ public class McpTests : IDisposable
         Assert.Contains("prova", ultimi[0].Errore);
 
         var json = Strumenti.Chiama("ultime_attivita", JsonNode.Parse("""{"tipo":"persona.n"}""")!.AsObject());
-        Assert.Contains("Laura", json);
+        Assert.Contains("Marta", json);
         Assert.DoesNotContain("prova", json);
     }
 

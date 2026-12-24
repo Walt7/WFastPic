@@ -223,7 +223,7 @@ public static partial class VoltiPicasa
 
     /// <summary>
     /// Nomi che potrebbero essere la stessa persona ma non si uniscono da soli: stesse parole in altro ordine
-    /// («Rodeghiero Pierluigi» / «Pierluigi Rodeghiero») o solo il nome di battesimo («walter» / «Walter Rodeghiero»).
+    /// («Rossi Giancarlo» / «Giancarlo Rossi») o solo il nome di battesimo («mario» / «Mario Rossi»).
     /// </summary>
     public static List<(string A, string B)> ForseUguali(IEnumerable<string> nomi)
     {

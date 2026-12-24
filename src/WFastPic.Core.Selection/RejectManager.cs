@@ -107,8 +107,17 @@ public sealed class RejectManager
     {
         var video = CompanionVideoDetector.TrovaVideoAbbinato(percorsoFoto);
         if (video is null) return null;
+        // IMG_1.HEIC + IMG_1.JPG + IMG_1.MOV: il video resta finché c'è un'altra foto con lo stesso nome.
+        if (HaUnaGemella(percorsoFoto)) return null;
         var cartella = Path.GetDirectoryName(video) ?? "";
         return Directory.EnumerateFiles(cartella, Path.GetFileName(video)).FirstOrDefault() ?? video;
+    }
+
+    private static bool HaUnaGemella(string percorsoFoto)
+    {
+        var senzaEstensione = Path.ChangeExtension(percorsoFoto, null);
+        return new[] { ".heic", ".heif", ".jpg", ".jpeg" }.Any(e =>
+            !e.Equals(Path.GetExtension(percorsoFoto), StringComparison.OrdinalIgnoreCase) && File.Exists(senzaEstensione + e));
     }
 
     private static void VerificaNonBloccato(string? percorso)

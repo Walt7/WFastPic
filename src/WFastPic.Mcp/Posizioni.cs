@@ -14,7 +14,8 @@ public static class Posizioni
 
     private static SqliteConnection Apri()
     {
-        var dati = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WFastPic");
+        var dati = Environment.GetEnvironmentVariable("WFASTPIC_DATA")
+                   ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WFastPic");
         Directory.CreateDirectory(dati);
         var db = new SqliteConnection($"Data Source={Path.Combine(dati, "posizioni.db")}");
         db.Open();
@@ -48,13 +49,17 @@ public static class Posizioni
         }
 
         var opzioni = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        var radice = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cartella));
+        var incontrate = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int viste = 0, lette = 0, conGps = 0, errori = 0;
         var transazione = db.BeginTransaction();
-        foreach (var file in new DirectoryInfo(Path.GetFullPath(cartella)).EnumerateFiles("*", opzioni))
+        foreach (var file in new DirectoryInfo(radice).EnumerateFiles("*", opzioni))
         {
             if (!Estensioni.Contains(file.Extension, StringComparer.OrdinalIgnoreCase)) continue;
             // Le miniature nei sidecar non sono foto.
             if (file.FullName.Contains(@"\.wfastpic\", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Esclusa(Path.GetRelativePath(radice, file.FullName))) continue;
+            incontrate.Add(file.FullName);
             viste++;
             var (modificata, dimensione) = (file.LastWriteTimeUtc.Ticks, file.Length);
             if (note.TryGetValue(file.FullName, out var n) && n == (modificata, dimensione)) continue;
@@ -85,8 +90,37 @@ public static class Posizioni
         }
         transazione.Commit();
         transazione.Dispose();
-        Console.WriteLine($"Finito: {viste} foto, {lette} lette ora, {conGps} con posizione, {errori} non lette.");
+        var tolte = TogliSparite(db, radice, note.Keys, incontrate);
+        Console.WriteLine($"Finito: {viste} foto, {lette} lette ora, {conGps} con posizione, {errori} non lette, {tolte} tolte dall'indice.");
         return 0;
+    }
+
+    private static bool Esclusa(string relativo) => relativo.Split(Path.DirectorySeparatorChar)[..^1]
+        .Any(c => c.Equals("Scarti", StringComparison.OrdinalIgnoreCase) || c.Equals("Export", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Toglie le righe delle foto sparite (o ora escluse) sotto la radice, solo dopo una scansione arrivata in fondo.
+    /// Una cartella che non si riesce a leggere non è «vuota»: se il file c'è ancora e non è escluso, resta.
+    /// </summary>
+    private static int TogliSparite(SqliteConnection db, string radice, IEnumerable<string> note, HashSet<string> incontrate)
+    {
+        var prefisso = Path.EndsInDirectorySeparator(radice) ? radice : radice + Path.DirectorySeparatorChar;
+        // Disco staccato a metà: meglio non togliere niente.
+        if (!Directory.Exists(radice) || incontrate.Count == 0) return 0;
+        using var transazione = db.BeginTransaction();
+        using var togli = db.CreateCommand();
+        togli.Transaction = transazione;
+        togli.CommandText = "DELETE FROM foto WHERE percorso = $p";
+        var percorso = togli.Parameters.Add("$p", SqliteType.Text);
+        var tolte = 0;
+        foreach (var p in note.Where(p => p.StartsWith(prefisso, StringComparison.OrdinalIgnoreCase) && !incontrate.Contains(p)))
+        {
+            if (File.Exists(p) && !Esclusa(Path.GetRelativePath(radice, p))) continue;
+            percorso.Value = p;
+            tolte += togli.ExecuteNonQuery();
+        }
+        transazione.Commit();
+        return tolte;
     }
 
     /// <summary>«WFastPic.Mcp vicino &lt;lat&gt; &lt;lon&gt; [metri]»: i giorni e le cartelle con foto scattate lì attorno.</summary>

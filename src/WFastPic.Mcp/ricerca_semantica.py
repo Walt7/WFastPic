@@ -12,7 +12,7 @@ import hashlib, json, os, subprocess, sys, tempfile, time
 
 import numpy as np
 
-FOTO = ('.jpg', '.jpeg', '.png', '.bmp', '.webp')
+FOTO = ('.jpg', '.jpeg', '.png', '.bmp', '.webp', '.heic', '.heif')
 VIDEO = ('.mp4', '.mov', '.avi', '.mkv', '.m4v', '.3gp', '.mts', '.wmv')
 
 
@@ -40,7 +40,9 @@ def scrivi_stato(cartella_indici, **campi):
 
 
 def elenco(radice):
-    for base, _, nomi in os.walk(radice):
+    for base, cartelle, nomi in os.walk(radice):
+        # Miniature dei sidecar, scarti ed export non sono foto dell'archivio.
+        cartelle[:] = [c for c in cartelle if c.lower() not in ('.wfastpic', 'scarti', 'export')]
         for n in nomi:
             e = os.path.splitext(n)[1].lower()
             if e in FOTO or e in VIDEO:
@@ -50,6 +52,18 @@ def elenco(radice):
                 except OSError:
                     continue
                 yield p, e in VIDEO, f'{int(st.st_mtime)}-{st.st_size}'
+
+
+def leggi_indice(percorso):
+    """L'indice, oppure None se non c'è o è rovinato (si rifà con «indicizza»)."""
+    if not os.path.exists(percorso):
+        return None
+    try:
+        with np.load(percorso, allow_pickle=False) as d:
+            return {n: d[n] for n in ('v', 'p', 't', 'k', 'radice')}
+    except Exception as ex:
+        print('INDICE ROVINATO', percorso, ex, file=sys.stderr, flush=True)
+        return None
 
 
 def fotogrammi(video, ogni, massimo, cartella_tmp):
@@ -63,14 +77,19 @@ def fotogrammi(video, ogni, massimo, cartella_tmp):
 
 def indicizza(radice, cartella_indici):
     from PIL import Image, ImageFile
+    try:
+        from pillow_heif import register_heif_opener
+        register_heif_opener()
+    except ImportError:  # senza il pacchetto gli HEIC risultano «saltati»
+        pass
     from sentence_transformers import SentenceTransformer
     ImageFile.LOAD_TRUNCATED_IMAGES = True
     ogni, massimo = int(opzione('ogni', 5)), int(opzione('max-frame', 120))
     os.makedirs(cartella_indici, exist_ok=True)
     out = file_indice(cartella_indici, radice)
     vecchi = {}
-    if os.path.exists(out):
-        d = np.load(out, allow_pickle=False)
+    d = leggi_indice(out)
+    if d is not None:
         for v, p, t, k in zip(d['v'], d['p'], d['t'], d['k']):
             vecchi.setdefault(str(p), []).append((v, int(t), str(k)))
     files = list(elenco(radice))
@@ -79,12 +98,27 @@ def indicizza(radice, cartella_indici):
     V, P, T, K = [], [], [], []
     fatti = errori = 0
 
-    def salva():
-        if V:
-            np.savez(out, v=np.array(V, dtype=np.float16), p=np.array(P), t=np.array(T), k=np.array(K), radice=np.array(radice))
+    fatte = set()
+
+    def salva(finale=False):
+        v, p_, t, k_ = list(V), list(P), list(T), list(K)
+        if not finale:
+            # Interrotta a metà, la ripresa non deve aver perso quello che non è ancora stato ripercorso.
+            for percorso, righe in vecchi.items():
+                if percorso not in fatte:
+                    for riga, secondo, firma in righe:
+                        v.append(riga); p_.append(percorso); t.append(secondo); k_.append(firma)
+        if v:
+            tmp = out + '.tmp'
+            with open(tmp, 'wb') as f:
+                np.savez(f, v=np.array(v, dtype=np.float16), p=np.array(p_), t=np.array(t), k=np.array(k_), radice=np.array(radice))
+            os.replace(tmp, out)
+
+    ultimo = time.time()
 
     for p, e_video, k in files:
         fatti += 1
+        fatte.add(p)
         if p in vecchi and all(x[2] == k for x in vecchi[p]):
             for v, t, kk in vecchi[p]:
                 V.append(v); P.append(p); T.append(t); K.append(kk)
@@ -107,10 +141,13 @@ def indicizza(radice, cartella_indici):
         except Exception as ex:  # file rotto: si salta, l'indice resta valido
             errori += 1
             print('SALTATO', p, ex, file=sys.stderr, flush=True)
-        if fatti % 50 == 0:
+        # A tempo e non ogni N file: riscrivere tutto l'indice costa sempre di più man mano che cresce.
+        if time.time() - ultimo > 120:
             salva()
+            ultimo = time.time()
+        if fatti % 50 == 0:
             scrivi_stato(cartella_indici, radice=radice, fase='calcolo', fatti=fatti, totale=len(files), errori=errori, finita=False)
-    salva()
+    salva(finale=True)
     scrivi_stato(cartella_indici, radice=radice, fase='finita', fatti=fatti, totale=len(files), errori=errori, finita=True, vettori=len(V))
     print(json.dumps({'file': len(files), 'vettori': len(V), 'errori': errori}))
 
@@ -129,7 +166,9 @@ def cerca(testo, cartella_indici):
     for nome in sorted(os.listdir(cartella_indici)):
         if not (nome.startswith('clip_') and nome.endswith('.npz')):
             continue
-        d = np.load(os.path.join(cartella_indici, nome), allow_pickle=False)
+        d = leggi_indice(os.path.join(cartella_indici, nome))
+        if d is None:
+            continue
         radice = str(d['radice'])
         if prefisso:
             a, b = os.path.normcase(os.path.abspath(prefisso)), os.path.normcase(os.path.abspath(radice))
