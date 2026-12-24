@@ -60,7 +60,7 @@ public static class Posizioni
             if (note.TryGetValue(file.FullName, out var n) && n == (modificata, dimensione)) continue;
 
             PhotoExifMetadata meta;
-            try { meta = PhotoMetadataReader.Read(file.FullName); }
+            try { meta = PhotoMetadataReader.ReadORilancia(file.FullName); }
             catch (Exception) { errori++; continue; }
 
             using var scrivi = db.CreateCommand();

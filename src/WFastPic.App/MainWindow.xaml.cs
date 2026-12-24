@@ -410,6 +410,7 @@ public partial class MainWindow : Window
         var nonLette = new List<string>();
         var nuoveFoto = new List<PhotoGridItem>();
         var cambiato = false;
+        var importate = 0;
         var ultimoAvviso = TimeSpan.Zero;
 
         try
@@ -464,6 +465,11 @@ public partial class MainWindow : Window
                 NascondiDallaGriglia(daTogliere);
             }
 
+            // Cartella madre: il lavoro già fatto nei sidecar delle sottocartelle entra qui, una volta sola.
+            importate = await Task.Run(() => db.ImportaDaSidecarFigli(), token);
+            if (token.IsCancellationRequested || richiesta != _richiestaCaricamentoCartella) return;
+            if (importate > 0) RegistroAttivita.Scrivi("cartella.import-figli", $"{importate} sottocartelle riversate in {cartella}");
+
             if (cambiato) RimettiInOrdineDopoLettura();
             RegistroAttivita.Scrivi("cartella.riallinea", $"{cartella}: {_tutte.Count} foto, {nuoveFoto.Count} nuove, {tolti.Count} tolte");
         }
@@ -486,6 +492,13 @@ public partial class MainWindow : Window
         }
 
         if (richiesta != _richiestaCaricamentoCartella || token.IsCancellationRequested) return;
+
+        // Voti, selezioni e nomi appena importati sono solo nel catalogo: si ricarica (la seconda volta non importa più nulla).
+        if (importate > 0)
+        {
+            _ = CaricaCartellaAsync(cartella);
+            return;
+        }
 
         // Elenco completo: ora si può ripulire la cache e far partire le analisi (se le miniature sono già pronte).
         _thumbnailLoader?.PulisciCacheObsoleta(_tutte);

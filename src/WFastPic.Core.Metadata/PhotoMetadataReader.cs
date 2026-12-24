@@ -12,7 +12,15 @@ public static class PhotoMetadataReader
     /// Legge in un unico passaggio data di scatto e coordinate GPS (con altitudine e direzione della
     /// camera, anche dall'XMP dei droni DJI) da un file immagine. Non dipende dal decoder dei pixel.
     /// </summary>
-    public static PhotoExifMetadata Read(string filePath)
+    public static PhotoExifMetadata Read(string filePath) => Leggi(filePath, erroriDiLettura: false);
+
+    /// <summary>
+    /// Come <see cref="Read"/>, ma un errore di lettura (disco scollegato, permessi) viene rilanciato: chi salva il
+    /// risultato non deve scambiarlo per una foto senza posizione.
+    /// </summary>
+    public static PhotoExifMetadata ReadORilancia(string filePath) => Leggi(filePath, erroriDiLettura: true);
+
+    private static PhotoExifMetadata Leggi(string filePath, bool erroriDiLettura)
     {
         DateTime? captureDate = null;
         GeoCoordinate? gps = null;
@@ -35,7 +43,7 @@ public static class PhotoMetadataReader
                 gps = new GeoCoordinate(location.Latitude, location.Longitude, ripresa.AltitudineMetri, ripresa.DirezioneGradi);
             }
         }
-        catch
+        catch (Exception ex) when (!(erroriDiLettura && ex is IOException or UnauthorizedAccessException))
         {
             // File senza EXIF leggibile
         }
