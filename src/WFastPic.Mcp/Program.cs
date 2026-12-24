@@ -17,6 +17,15 @@ if (args.Length >= 3 && args[0] == "profilo")
 if (args.Length >= 2 && args[0] == "importa-picasa")
     return RigaDiComando.ImportaPicasa(args);
 
+// Indice delle posizioni di tutto l'archivio: «posizioni <cartella>» lo costruisce, «vicino <lat> <lon> [metri]» lo interroga.
+if (args.Length >= 2 && args[0] == "posizioni")
+    return Posizioni.Indicizza(args[1]);
+if (args.Length >= 3 && args[0] == "vicino")
+{
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    return Posizioni.Vicino(double.Parse(args[1], inv), double.Parse(args[2], inv), args.Length >= 4 ? double.Parse(args[3], inv) : 300);
+}
+
 var uscita = Console.Out;
 string? riga;
 while ((riga = Console.In.ReadLine()) is not null)

@@ -16,6 +16,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <ProjectReference Include="..\WFastPic.Core.Library\WFastPic.Core.Library.csproj" />
+    <ProjectReference Include="..\WFastPic.Core.Metadata\WFastPic.Core.Metadata.csproj" />
     <ProjectReference Include="..\WFastPic.Core.Persistence\WFastPic.Core.Persistence.csproj" />
     <ProjectReference Include="..\WFastPic.Core.Persone\WFastPic.Core.Persone.csproj" />
     <ProjectReference Include="..\WFastPic.Core.Decoding\WFastPic.Core.Decoding.csproj" />
